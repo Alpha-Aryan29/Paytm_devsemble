@@ -393,9 +393,11 @@ def launch_campaign(
 
     # Begin transaction
     try:
-        # If in DRAFT or VALIDATING, ensure valid transition path to READY
-        if campaign.state in (CampaignState.DRAFT.value, CampaignState.VALIDATING.value):
+        # Walk the legal path to READY: DRAFT -> VALIDATING -> READY.
+        # (VALIDATING -> VALIDATING is illegal, which broke launching a published campaign.)
+        if campaign.state == CampaignState.DRAFT.value:
             transition_campaign(campaign, CampaignState.VALIDATING, reservations, merchant)
+        if campaign.state == CampaignState.VALIDATING.value:
             transition_campaign(campaign, CampaignState.READY, reservations, merchant)
 
         # Transition to APPROVED (locks campaign.approved_version)

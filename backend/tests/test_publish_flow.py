@@ -36,6 +36,20 @@ def test_publish_moves_to_ready_when_all_gates_pass(client, db_session):
     assert client.post(f"/api/campaigns/{c.id}/publish", headers=M1).json()["state"] == "READY"
 
 
+def test_launch_from_published_validating_campaign(client, db_session):
+    """Publish -> collect 22 paid units -> launch straight from VALIDATING."""
+    c = make_campaign(db_session, state="DRAFT", slug="pub-then-launch")
+    client.post(f"/api/campaigns/{c.id}/publish", headers=M1)
+    db_session.refresh(c)
+    assert c.state == "VALIDATING"
+    assert _reserve(client, "pub-then-launch", "a", units=10).status_code == 201
+    assert _reserve(client, "pub-then-launch", "b", units=10).status_code == 201
+    assert _reserve(client, "pub-then-launch", "c", units=2).status_code == 201
+    resp = client.post(f"/api/campaigns/{c.id}/launch", headers=M1)
+    assert resp.status_code == 200, resp.json()
+    assert resp.json()["campaign"]["state"] == "APPROVED"
+
+
 def test_publish_is_idempotent(client, db_session):
     c = make_campaign(db_session, state="DRAFT", slug="twice")
     assert client.post(f"/api/campaigns/{c.id}/publish", headers=M1).status_code == 200
