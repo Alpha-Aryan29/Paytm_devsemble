@@ -36,3 +36,33 @@ class GenerateOpportunitiesResponse(BaseModel):
     total_signals_evaluated: int
     signals_clustered: int
     noise_signals_filtered: int
+
+
+class ImportWhatsAppRequest(BaseModel):
+    merchant_id: int
+    filename: Optional[str] = Field(default=None, max_length=255)
+    text: str = Field(min_length=1, max_length=500_000, description="Contents of a WhatsApp chat export (.txt)")
+
+
+class ImportVoiceRequest(BaseModel):
+    merchant_id: int
+    audio_base64: Optional[str] = Field(default=None, max_length=12_000_000)
+    mime_type: str = Field(default="audio/webm", max_length=100)
+    use_demo: bool = False
+
+
+class ImportedSignal(BaseModel):
+    id: int
+    source: str
+    raw_text: str
+
+
+class ImportResult(BaseModel):
+    source: str
+    messages_found: int
+    created: List[ImportedSignal]
+    skipped_duplicates: int
+    transcript: Optional[str] = None
+    engine: Optional[str] = None
+    used_fallback: bool = False
+    note: Optional[str] = None
