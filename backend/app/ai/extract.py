@@ -187,7 +187,7 @@ def extract_enquiry(text: str, force_fallback: bool = False) -> EnquiryExtractio
         return _EXTRACTION_CACHE[text_hash]
 
     # If mock env or no API key, use deterministic fallback directly
-    if force_fallback or not settings.GEMINI_API_KEY or settings.ENV == "MOCK":
+    if force_fallback or not settings.ai_available:
         extraction = fallback_keyword_extractor(text)
         _EXTRACTION_CACHE[text_hash] = extraction
         return extraction

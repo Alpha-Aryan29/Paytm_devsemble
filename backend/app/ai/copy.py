@@ -63,7 +63,7 @@ def generate_campaign_copy(
 
     Uses Gemini if available and not in MOCK, otherwise uses deterministic template.
     """
-    if not settings.GEMINI_API_KEY or settings.ENV == "MOCK":
+    if not settings.ai_available:
         return fallback_copy_generator(title, product_category, item_name)
 
     prompt = f"""You are an expert marketing copywriter for local merchant print shops in India.

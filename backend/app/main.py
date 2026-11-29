@@ -39,3 +39,14 @@ def health_check():
         "env": settings.ENV,
         "app": settings.APP_NAME,
     }
+
+
+@app.get("/api/config", tags=["System"])
+def public_config():
+    """Non-secret runtime config for the UI: payment mode, AI availability, feature flags."""
+    return {
+        "env": settings.ENV,
+        "payments": "MOCK",
+        "ai_available": settings.ai_available,
+        "features": settings.feature_flags(),
+    }
