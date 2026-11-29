@@ -6,7 +6,7 @@ help:
 	@echo "Commands:"
 	@echo "  make install        Install backend and frontend dependencies"
 	@echo "  make seed           Seed SQLite database with merchant & synthetic signals"
-	@echo "  make reset-demo     Reset DB to clean seed and run 4-minute demo walkthrough"
+	@echo "  make reset-demo     Reset DB to the demo state (reference numbers) and print the gate check"
 	@echo "  make start          Start both backend and frontend servers"
 	@echo "  make start-backend  Run FastAPI backend on http://localhost:8000"
 	@echo "  make start-frontend Run Vite frontend on http://localhost:5173"
