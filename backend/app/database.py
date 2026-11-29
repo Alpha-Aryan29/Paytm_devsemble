@@ -2,12 +2,24 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
 from app.config import settings
 
-# SQLite connection args for multi-threaded access
-connect_args = {"check_same_thread": False} if settings.DATABASE_URL.startswith("sqlite") else {}
 
+
+def normalize_db_url(url: str) -> str:
+    """Hosting platforms hand out postgres:// or postgresql://; SQLAlchemy needs the psycopg 3 driver name."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+DATABASE_URL = normalize_db_url(settings.DATABASE_URL)
+IS_SQLITE = DATABASE_URL.startswith("sqlite")
+
+# SQLite: allow use across threads. Postgres: drop dead pooled connections (platform restarts, idle timeouts).
 engine = create_engine(
-    settings.DATABASE_URL,
-    connect_args=connect_args,
+    DATABASE_URL,
+    connect_args={"check_same_thread": False} if IS_SQLITE else {},
+    pool_pre_ping=not IS_SQLITE,
     echo=False,
 )
 
@@ -22,6 +34,22 @@ def get_db():
         yield db
     finally:
         db.close()
+
+def sync_id_sequences(bind) -> None:
+    """Postgres: rows inserted with explicit ids (demo seed) do not advance SERIAL sequences.
+    Move each sequence past the current max id so the next insert cannot collide. No-op elsewhere."""
+    from sqlalchemy import text
+
+    if bind.dialect.name != "postgresql":
+        return
+    for table in Base.metadata.sorted_tables:
+        if "id" not in table.columns:
+            continue
+        bind.execute(text(
+            f"SELECT setval(pg_get_serial_sequence('{table.name}', 'id'), "
+            f"COALESCE((SELECT MAX(id) FROM {table.name}), 0) + 1, false)"
+        ))
+
 
 def ensure_schema(bind=None) -> None:
     """Create missing tables and add missing nullable / defaulted columns (SQLite-friendly).

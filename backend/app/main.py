@@ -13,6 +13,7 @@ from app.routers.public_storefront import router as public_router
 from app.routers.auth import router as auth_router
 from app.routers.economics_api import router as economics_router
 from app.routers.payments import router as payments_router
+from app.routers.soundbox import router as soundbox_router
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -80,6 +81,7 @@ app.include_router(opportunities_router)
 app.include_router(campaigns_router)
 app.include_router(payments_router)
 app.include_router(public_router)
+app.include_router(soundbox_router)
 
 
 @app.get("/health", tags=["System"])
@@ -98,5 +100,6 @@ def public_config():
         "env": settings.ENV,
         "payments": "MOCK",
         "ai_available": settings.ai_available,
+        "premium_voice": settings.premium_voice_available,
         "features": settings.feature_flags(),
     }

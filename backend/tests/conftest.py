@@ -23,6 +23,9 @@ from app.models.entities import Campaign, DemandSignal, Merchant, hash_password 
 
 settings.GEMINI_API_KEY = None
 settings.AI_ENABLED = False
+# Never call ElevenLabs from tests (a local .env may enable it with a real key).
+settings.ENABLE_ELEVENLABS = False
+settings.ELEVENLABS_API_KEY = None
 # Business-rule tests identify the merchant with X-Merchant-Id directly. The session-token layer in
 # front of it (app/middleware.py) is switched on and attacked in tests/test_security.py.
 settings.AUTH_REQUIRE_TOKEN = False

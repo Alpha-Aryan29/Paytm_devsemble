@@ -32,6 +32,17 @@ class Settings(BaseSettings):
     # Serve /docs and /openapi.json (switch off in production if the API should not be browsable)
     EXPOSE_API_DOCS: bool = True
 
+    # --- Soundbox premium voice (ElevenLabs). Key stays server-side; browser voice is the fallback. ---
+    ENABLE_ELEVENLABS: bool = False
+    ELEVENLABS_API_KEY: Optional[str] = None
+    ELEVENLABS_SOUNDBOX_VOICE_ID: str = "P1bg08DkjqiVEzOn76yG"
+    # Verified against /v1/models on 2026-11-29: both support Hindi; turbo/flash cost 0.5x per character.
+    ELEVENLABS_MODEL: str = "eleven_v4_turbo"
+    ELEVENLABS_FALLBACK_MODEL: str = "eleven_flash_v2_5"
+    ELEVENLABS_TIMEOUT_S: float = 3.5
+    TTS_CACHE_DIR: Optional[str] = "./.tts_cache"
+    RATE_LIMIT_TTS_PER_MIN: int = 30
+
     # --- AI (text extraction / copy only; never pricing or approval) ---
     # Gemini is used only when AI_ENABLED and a key is present; otherwise deterministic fallbacks.
     AI_ENABLED: bool = True
@@ -74,6 +85,11 @@ class Settings(BaseSettings):
     @property
     def cors_origin_regex(self) -> Optional[str]:
         return LAN_ORIGIN_REGEX if self.CORS_ALLOW_LAN else None
+
+    @property
+    def premium_voice_available(self) -> bool:
+        key = (self.ELEVENLABS_API_KEY or "").strip()
+        return bool(self.ENABLE_ELEVENLABS and key and not key.lower().startswith(("your_", "your-", "<", "changeme", "xxx")))
 
     @property
     def ai_available(self) -> bool:

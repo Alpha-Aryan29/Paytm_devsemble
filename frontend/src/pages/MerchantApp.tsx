@@ -239,7 +239,12 @@ export default function MerchantApp() {
   usePolling(refreshLive, POLL_MS, liveEnabled && !!mid && !!selectedId)
 
   // Soundbox: announce newly paid reservations (FEATURE_SOUNDBOX)
-  const soundbox = useSoundbox(selectedCampaign, reservationsFor === selectedId ? reservations : null, feature(config, 'soundbox'))
+  const soundbox = useSoundbox(
+    selectedCampaign,
+    reservationsFor === selectedId ? reservations : null,
+    feature(config, 'soundbox'),
+    !!config.premium_voice,
+  )
   const paidRes = reservations.filter((r) => r.status === 'CONFIRMED' || r.status === 'REDEEMED')
   const unpaidRes = reservations.filter((r) => r.status === 'PENDING_PAYMENT')
 

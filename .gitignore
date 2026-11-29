@@ -27,3 +27,6 @@ dist/
 
 # firebase deploy cache
 .firebase/
+
+# ElevenLabs soundbox audio cache
+.tts_cache/

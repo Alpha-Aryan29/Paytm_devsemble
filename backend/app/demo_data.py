@@ -236,6 +236,9 @@ def seed_demo(db: Session, now: Optional[datetime] = None) -> Campaign:
     _seed_hoodie(db, merchant, now)
 
     db.commit()
+    from app.database import sync_id_sequences
+    sync_id_sequences(db.connection())
+    db.commit()
     db.refresh(campaign)
     return campaign
 

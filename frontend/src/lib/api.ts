@@ -65,6 +65,31 @@ export async function api<T = any>(
   return res.json()
 }
 
+/**
+ * Premium soundbox voice: MP3 from the server (ElevenLabs), or null to fall back to the browser voice.
+ * Gives up after `timeoutMs` so an alert is never late.
+ */
+export async function fetchSpeech(text: string, lang: 'hi' | 'en', timeoutMs = 4000): Promise<Blob | null> {
+  const token = getAuthToken()
+  if (!token) return null
+  const ctrl = new AbortController()
+  const timer = window.setTimeout(() => ctrl.abort(), timeoutMs)
+  try {
+    const res = await fetch(`${API_BASE}/api/soundbox/speak`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ text, lang }),
+      signal: ctrl.signal,
+    })
+    if (!res.ok || !(res.headers.get('content-type') || '').startsWith('audio/')) return null
+    return await res.blob()
+  } catch {
+    return null
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
 /** Integer paise -> "₹1,234" / "₹1,234.50". Display only. */
 export function rupees(paise: number): string {
   const sign = paise < 0 ? '-' : ''
@@ -78,6 +103,8 @@ export interface AppConfig {
   env: string
   payments: string
   ai_available: boolean
+  /** ElevenLabs soundbox voice is configured on the server (key never reaches the browser). */
+  premium_voice?: boolean
   features: Record<string, boolean>
 }
 

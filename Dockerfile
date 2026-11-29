@@ -8,7 +8,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     ENV=MOCK \
     DATABASE_URL=sqlite:////tmp/mitra.db \
     SEED_DEMO_ON_EMPTY=true \
-    CORS_ALLOW_LAN=false
+    CORS_ALLOW_LAN=false \
+    TTS_CACHE_DIR=/tmp/tts_cache
 
 WORKDIR /srv
 COPY backend/requirements.txt backend/requirements.txt

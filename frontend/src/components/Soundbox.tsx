@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, type PanInfo } from 'motion/react'
-import { rupees } from '../lib/api'
+import { fetchSpeech, rupees } from '../lib/api'
 import type { Campaign, Reservation } from '../lib/types'
 import { SegmentedControl, SPRING_MOMENTUM, projectMomentum } from './FluidUI'
 
@@ -38,12 +38,15 @@ export function announcement(lang: Lang, units: number, orderValuePaise: number,
     return {
       text: `Naya booking: ${units} ${itemWord}, ${amount}`,
       speech: `Naya booking. ${units} ${itemWord}. ${spokenAmount} rupaye.`,
+      // Premium voice (ElevenLabs) reads Devanagari far more naturally than romanised Hindi
+      tts: `नई बुकिंग। ${units} ${itemWord}। ${spokenAmount} रुपये।`,
     }
   }
   const plural = units === 1 ? itemWord : `${itemWord}s`
   return {
     text: `New booking: ${units} ${plural}, ${amount}`,
     speech: `New booking. ${units} ${plural}. ${spokenAmount} rupees.`,
+    tts: `New booking. ${units} ${plural}. ${spokenAmount} rupees.`,
   }
 }
 
@@ -53,7 +56,12 @@ export function announcement(lang: Lang, units: number, orderValuePaise: number,
  * Browsers block audio until the user interacts, hence the explicit "Enable sound" step.
  */
 /** reservations: the list fetched for this campaign, or null while it is still loading/switching. */
-export function useSoundbox(campaign: Campaign | null, reservations: Reservation[] | null, enabledByFlag: boolean) {
+export function useSoundbox(
+  campaign: Campaign | null,
+  reservations: Reservation[] | null,
+  enabledByFlag: boolean,
+  premiumVoice = false,
+) {
   const [soundOn, setSoundOn] = useState(false) // must be switched on by a click each session (autoplay rule)
   const [muted, setMuted] = useState<boolean>(() => readPref('mitra_soundbox_muted', false))
   const [lang, setLang] = useState<Lang>(() => readPref<Lang>('mitra_soundbox_lang', 'hi'))
@@ -81,7 +89,7 @@ export function useSoundbox(campaign: Campaign | null, reservations: Reservation
     })
   }, [])
 
-  const speak = useCallback(
+  const browserSpeak = useCallback(
     (speech: string) => {
       if (!('speechSynthesis' in window)) return
       const u = new SpeechSynthesisUtterance(speech)
@@ -95,6 +103,36 @@ export function useSoundbox(campaign: Campaign | null, reservations: Reservation
       window.speechSynthesis.speak(u)
     },
     [lang],
+  )
+
+  // Premium voice first (server-side ElevenLabs, cached); on any failure or delay, the browser voice.
+  const [voiceEngine, setVoiceEngine] = useState<'premium' | 'browser'>('premium')
+  const speak = useCallback(
+    (speech: string, tts?: string) => {
+      if (!premiumVoice) {
+        browserSpeak(speech)
+        return
+      }
+      fetchSpeech(tts || speech, lang).then((blob) => {
+        if (!blob) {
+          setVoiceEngine('browser')
+          browserSpeak(speech)
+          return
+        }
+        const url = URL.createObjectURL(blob)
+        const el = new Audio(url)
+        el.onended = () => URL.revokeObjectURL(url)
+        el.play().then(
+          () => setVoiceEngine('premium'),
+          () => {
+            URL.revokeObjectURL(url)
+            setVoiceEngine('browser')
+            browserSpeak(speech)
+          },
+        )
+      })
+    },
+    [premiumVoice, lang, browserSpeak],
   )
 
   const pushToast = (title: string, body: string) => {
@@ -127,7 +165,7 @@ export function useSoundbox(campaign: Campaign | null, reservations: Reservation
         window.setTimeout(() => {
           pushToast(a.text, body)
           ding()
-          window.setTimeout(() => speak(a.speech), 450)
+          window.setTimeout(() => speak(a.speech, a.tts), 450)
         }, i * 3500)
       } else {
         pushToast(a.text, body)
@@ -145,7 +183,7 @@ export function useSoundbox(campaign: Campaign | null, reservations: Reservation
     setSoundOn(true)
     setMuted(false)
     ding()
-    speak(lang === 'hi' ? 'Mitra soundbox chalu hai.' : 'Mitra soundbox is on.')
+    speak(lang === 'hi' ? 'Mitra soundbox chalu hai.' : 'Mitra soundbox is on.', lang === 'hi' ? 'मित्रा साउंडबॉक्स चालू है।' : undefined)
   }
 
   return {
@@ -154,6 +192,8 @@ export function useSoundbox(campaign: Campaign | null, reservations: Reservation
     muted,
     lang,
     toasts,
+    premiumVoice,
+    voiceEngine: premiumVoice ? voiceEngine : 'browser',
     enableSound,
     setMuted,
     setLang,
@@ -163,7 +203,7 @@ export function useSoundbox(campaign: Campaign | null, reservations: Reservation
       pushToast(a.text, 'Test alert')
       if (soundOn && !muted) {
         ding()
-        window.setTimeout(() => speak(a.speech), 450)
+        window.setTimeout(() => speak(a.speech, a.tts), 450)
       }
     },
   }
@@ -206,6 +246,14 @@ export function SoundboxControls({ sb }: { sb: SoundboxState }) {
           { value: 'en', label: 'EN' },
         ]}
       />
+      <span
+        className={`hidden lg:inline px-1.5 py-0.5 rounded-md text-[10px] ${
+          sb.voiceEngine === 'premium' ? 'bg-gradient-to-r from-sky-500 to-indigo-500 text-white' : 'text-slate-500'
+        }`}
+        title={sb.voiceEngine === 'premium' ? 'Natural voice (ElevenLabs), cached on the server' : 'Browser voice'}
+      >
+        {sb.voiceEngine === 'premium' ? '✨ AI voice' : 'Browser voice'}
+      </span>
       <button
         onClick={sb.test}
         className="tactile px-2 py-1 rounded-lg text-[11px] text-slate-600 hover:text-slate-950 hover:bg-white/60"
