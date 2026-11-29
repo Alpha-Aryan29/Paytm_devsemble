@@ -37,7 +37,7 @@ def simulate_economics(payload: SimulateRequest):
     try:
         contrib = contribution_per_unit(payload.price_paise, payload.variable_cost_paise)
         be = break_even_units(payload.fixed_cost_paise, contrib)
-        target = buffered_target(be, payload.buffer_pct or 0.20)
+        target = buffered_target(be, 0.20 if payload.buffer_pct is None else payload.buffer_pct)
         table = stress_table(
             payload.units_list or [10, 18, 25, 45, 60],
             payload.price_paise,

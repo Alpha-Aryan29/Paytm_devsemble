@@ -26,6 +26,9 @@ from app.schemas.campaign import (
 
 router = APIRouter(prefix="/api/campaigns", tags=["Merchant Campaigns"])
 
+# States from which POST /publish is allowed (already-live states are an idempotent no-op).
+PUBLISHABLE_STATES = ("DRAFT", "PAUSED", "VALIDATING", "READY", "APPROVED")
+
 
 def _slugify(text: str) -> str:
     cleaned = re.sub(r"[^\w\s-]", "", text.lower().strip())
@@ -307,8 +310,13 @@ def publish_campaign(
     x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
     db: Session = Depends(get_db),
 ):
-    """Publish campaign to storefront by transitioning DRAFT/VALIDATING to READY.
+    """Publish a campaign to the public storefront so it can collect paid reservations.
 
+    Publishing is demand *validation*: it makes the storefront live (DRAFT/PAUSED -> VALIDATING)
+    without requiring demand yet. If every launch gate already passes, it moves on to READY.
+    The launch gate itself is still enforced separately by POST /launch.
+
+    Hard Rule #2: gate logic stays in engine/readiness.py.
     Hard Rule #5: Merchant ownership enforced.
     """
     campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
@@ -321,13 +329,25 @@ def publish_campaign(
     merchant = db.query(Merchant).filter(Merchant.id == campaign.merchant_id).first()
     reservations = db.query(Reservation).filter(Reservation.campaign_id == campaign.id).all()
 
-    # If current state is DRAFT, transition to VALIDATING first
-    if campaign.state == CampaignState.DRAFT.value:
-        transition_campaign(campaign, CampaignState.VALIDATING, reservations, merchant)
+    if campaign.state not in PUBLISHABLE_STATES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Campaign in state {campaign.state} cannot be published.",
+        )
 
-    # Transition to READY with gate validation
+    # Never put a loss-making offer in front of customers.
+    report = evaluate_readiness(campaign, reservations, merchant)
+    if not report.gates["positive_margin"].passed:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot publish: price must be higher than variable cost.",
+        )
+
     try:
-        transition_campaign(campaign, CampaignState.READY, reservations, merchant)
+        if campaign.state in (CampaignState.DRAFT.value, CampaignState.PAUSED.value):
+            transition_campaign(campaign, CampaignState.VALIDATING, reservations, merchant)
+        if campaign.state == CampaignState.VALIDATING.value and report.is_ready:
+            transition_campaign(campaign, CampaignState.READY, reservations, merchant)
         db.commit()
         db.refresh(campaign)
     except InvalidStateTransitionError as e:
