@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     FEATURE_AUTO_REFUND: bool = True
     # Demo working-capital offer when paid demand is proven but the cash gate fails (no real lending API)
     FEATURE_WORKING_CAPITAL: bool = True
+    # X-RAY: count distinct customers (hashed senders), not just messages
+    FEATURE_SENDER_DEDUP: bool = True
+    # X-RAY: read the event date from enquiries and suggest a booking cutoff
+    FEATURE_EVENT_DATE: bool = True
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

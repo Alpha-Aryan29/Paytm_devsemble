@@ -77,6 +77,24 @@ def _verify_merchant_ownership(
         )
 
 
+def _cutoff_from_opportunity(db: Session, opp: Opportunity, merchant: Merchant) -> Optional[datetime]:
+    """FEATURE_EVENT_DATE: booking deadline = the suggested cutoff day, 23:59 IST (engine/event_dates.py)."""
+    if not settings.FEATURE_EVENT_DATE or not opp.evidence_signal_ids:
+        return None
+    from datetime import time
+    from app.models.entities import DemandSignal
+    from app.services.opportunity_insights import IST, opportunity_insights
+
+    signals = db.query(DemandSignal).filter(
+        DemandSignal.id.in_(opp.evidence_signal_ids),
+        (DemandSignal.merchant_id == merchant.id) | (DemandSignal.merchant_id.is_(None)),
+    ).all()
+    ins = opportunity_insights(signals, opp.estimated_units, merchant)
+    if not ins or not ins.suggested_cutoff or not ins.cutoff_feasible:
+        return None
+    return datetime.combine(ins.suggested_cutoff, time(23, 59), tzinfo=IST).astimezone(timezone.utc)
+
+
 @router.post("", response_model=CampaignResponse, status_code=status.HTTP_201_CREATED)
 def create_campaign_draft(
     payload: CreateCampaignRequest,
@@ -100,6 +118,7 @@ def create_campaign_draft(
     # Opportunity validation
     opp_demand_summary = None
     opp_category = "t_shirt"
+    ends_at = payload.ends_at
     if payload.opportunity_id:
         opp = db.query(Opportunity).filter(Opportunity.id == payload.opportunity_id).first()
         if not opp:
@@ -115,6 +134,8 @@ def create_campaign_draft(
             )
         opp_demand_summary = opp.demand_summary
         opp_category = opp.product_category
+        if ends_at is None:
+            ends_at = _cutoff_from_opportunity(db, opp, merchant)
 
     # AI copy and SKU generation if not provided
     sku = payload.sku
@@ -165,7 +186,7 @@ def create_campaign_draft(
         production_days=payload.production_days or 1,
         costs_verified=bool(payload.costs_verified),
         starts_at=payload.starts_at,
-        ends_at=payload.ends_at,
+        ends_at=ends_at,
     )
 
     db.add(campaign)

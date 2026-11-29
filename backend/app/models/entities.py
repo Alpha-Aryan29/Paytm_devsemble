@@ -52,6 +52,8 @@ class DemandSignal(Base):
     category = Column(String(100), nullable=True)  # e.g. "t_shirt", "hoodie", "mug", "noise"
     detected_quantity = Column(Integer, nullable=True)
     target_date = Column(String(100), nullable=True)
+    # sha256(merchant id + normalized sender) from chat imports; never the name or number itself
+    sender_hash = Column(String(64), nullable=True, index=True)
     intent_score = Column(Integer, default=0, nullable=False)  # 0 to 100
     status = Column(String(50), default="RAW", nullable=False)  # RAW, PROCESSED, CLUSTERED
     
