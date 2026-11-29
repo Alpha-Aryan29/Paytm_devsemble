@@ -78,6 +78,12 @@ def test_whatsapp_import_rejects_non_export_and_other_merchant(client):
     assert _wa(client, merchant_id=99, headers={"X-Merchant-Id": "99"}).status_code == 404
 
 
+def test_whatsapp_demo_chat_option(client):
+    body = client.post("/api/opportunities/import/whatsapp", headers=M1, json={"merchant_id": 1, "use_demo": True}).json()
+    assert len(body["created"]) >= 5
+    assert client.post("/api/opportunities/import/whatsapp", headers=M1, json={"merchant_id": 1}).status_code == 400
+
+
 def test_whatsapp_import_flag(client, monkeypatch):
     monkeypatch.setattr(settings, "FEATURE_WHATSAPP_IMPORT", False)
     assert _wa(client).status_code == 400

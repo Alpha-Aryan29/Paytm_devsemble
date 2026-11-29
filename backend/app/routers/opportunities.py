@@ -20,7 +20,10 @@ from app.schemas.opportunity import (
     ImportWhatsAppRequest,
     RankedOpportunity,
 )
+from app.demo_data import ROOT_DIR
 from app.services.whatsapp_import import parse_whatsapp_export
+
+DEMO_CHAT_PATH = ROOT_DIR / "data" / "demo_whatsapp_chat.txt"
 
 router = APIRouter(prefix="/api/opportunities", tags=["Opportunities"])
 
@@ -234,7 +237,13 @@ def import_whatsapp_chat(
     if not settings.FEATURE_WHATSAPP_IMPORT:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="WhatsApp import is switched off.")
     merchant = _require_merchant(db, x_merchant_id, payload.merchant_id)
-    messages = parse_whatsapp_export(payload.text)
+    if payload.use_demo:
+        raw = DEMO_CHAT_PATH.read_text(encoding="utf-8")
+    elif payload.text:
+        raw = payload.text
+    else:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Upload a chat export .txt file.")
+    messages = parse_whatsapp_export(raw)
     if not messages:
         raise HTTPException(
             status_code=422,

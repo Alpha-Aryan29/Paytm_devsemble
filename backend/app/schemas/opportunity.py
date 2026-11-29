@@ -41,7 +41,8 @@ class GenerateOpportunitiesResponse(BaseModel):
 class ImportWhatsAppRequest(BaseModel):
     merchant_id: int
     filename: Optional[str] = Field(default=None, max_length=255)
-    text: str = Field(min_length=1, max_length=500_000, description="Contents of a WhatsApp chat export (.txt)")
+    text: Optional[str] = Field(default=None, max_length=500_000, description="Contents of a WhatsApp chat export (.txt)")
+    use_demo: bool = Field(default=False, description="Import the bundled sample chat (data/demo_whatsapp_chat.txt)")
 
 
 class ImportVoiceRequest(BaseModel):

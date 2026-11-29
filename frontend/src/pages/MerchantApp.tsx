@@ -3,6 +3,7 @@ import GateChecklist from '../components/GateChecklist'
 import { SoundboxControls, SoundboxToasts, useSoundbox } from '../components/Soundbox'
 import { sizeSummary } from '../lib/sizes'
 import WhatIfStudio from '../components/WhatIfStudio'
+import XrayInputs, { ImportResult } from '../components/XrayInputs'
 import { api, AppConfig, DEFAULT_CONFIG, feature } from '../lib/api'
 import { usePolling } from '../lib/usePolling'
 import type { Campaign, CampaignPatch, Merchant, ReadinessData, Reservation } from '../lib/types'
@@ -72,10 +73,13 @@ export default function MerchantApp() {
   // Opportunities
   const [opportunities, setOpportunities] = useState<Opportunity[]>([])
   const [loadingOpps, setLoadingOpps] = useState(false)
+  const [signalStats, setSignalStats] = useState<{ total: number; noise: number } | null>(null)
   const [selectedOpp, setSelectedOpp] = useState<Opportunity | null>(null)
   const [evidenceSignals, setEvidenceSignals] = useState<DemandSignal[]>([])
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [loadingEvidence, setLoadingEvidence] = useState(false)
+  // Signals imported this session (id -> source), highlighted as new evidence
+  const [newEvidence, setNewEvidence] = useState<Map<number, string>>(new Map())
 
   // Campaigns + live data
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
@@ -127,11 +131,12 @@ export default function MerchantApp() {
     if (!mid) return
     setLoadingOpps(true)
     try {
-      const data = await api<{ opportunities: Opportunity[] }>('/api/opportunities/generate', {
+      const data = await api<{ opportunities: Opportunity[]; total_signals_evaluated: number; noise_signals_filtered: number }>('/api/opportunities/generate', {
         body: { merchant_id: mid },
         merchantId: mid,
       })
       setOpportunities(data.opportunities || [])
+      setSignalStats({ total: data.total_signals_evaluated, noise: data.noise_signals_filtered })
     } catch (e) {
       console.warn('Failed to generate opportunities', e)
     } finally {
@@ -185,6 +190,15 @@ export default function MerchantApp() {
   const soundbox = useSoundbox(selectedCampaign, reservations, feature(config, 'soundbox'))
   const paidRes = reservations.filter((r) => r.status === 'CONFIRMED' || r.status === 'REDEEMED')
   const unpaidRes = reservations.filter((r) => r.status === 'PENDING_PAYMENT')
+
+  const onImported = async (res: ImportResult) => {
+    setNewEvidence((prev) => {
+      const next = new Map(prev)
+      res.created.forEach((sig) => next.set(sig.id, sig.source))
+      return next
+    })
+    await fetchOpportunities()
+  }
 
   // Evidence drawer
   const openEvidenceDrawer = async (opp: Opportunity) => {
@@ -461,7 +475,7 @@ export default function MerchantApp() {
               <div>
                 <h2 className="text-xl font-black text-slate-950">AI Demand Intelligence</h2>
                 <p className="text-xs text-slate-500 mt-1">
-                  Synthesized from 40 incoming customer enquiries. Ranked by volume, shop capability, and margin potential.
+                  {signalStats ? `X-RAY read ${signalStats.total} customer enquiries (${signalStats.noise} were noise). ` : ''}Ranked by demand, shop capability, margin, capacity and timing. Every card links to its evidence.
                 </p>
               </div>
               <button
@@ -476,6 +490,16 @@ export default function MerchantApp() {
                 )}
               </button>
             </div>
+
+            {mid && (
+              <XrayInputs
+                merchantId={mid}
+                whatsappEnabled={feature(config, 'whatsapp_import')}
+                voiceEnabled={feature(config, 'voice')}
+                aiAvailable={config.ai_available}
+                onImported={onImported}
+              />
+            )}
 
             {/* Opportunity Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -501,6 +525,19 @@ export default function MerchantApp() {
                     <p className="text-xs text-slate-600 mb-3 leading-relaxed">
                       {opp.demand_summary}
                     </p>
+                    {(() => {
+                      const fresh = opp.evidence_signal_ids.filter((id) => newEvidence.has(id))
+                      if (!fresh.length) return null
+                      const voice = fresh.filter((id) => newEvidence.get(id) === 'voice').length
+                      const wa = fresh.length - voice
+                      return (
+                        <div className="mb-3 inline-flex flex-wrap gap-1.5 text-[10px] font-bold">
+                          <span className="bg-emerald-600 text-white px-2 py-0.5 rounded-full">+{fresh.length} new evidence</span>
+                          {wa > 0 && <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full">💬 {wa} WhatsApp</span>}
+                          {voice > 0 && <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full">🎙️ {voice} voice</span>}
+                        </div>
+                      )
+                    })()}
 
                     {/* Score Breakdown Pills */}
                     <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 mb-4 space-y-1.5 text-[11px]">
@@ -720,13 +757,16 @@ export default function MerchantApp() {
                 {loadingEvidence ? (
                   <div className="py-12 text-center text-xs text-slate-400">Loading evidence signals...</div>
                 ) : (
-                  evidenceSignals.map((sig) => (
+                  [...evidenceSignals].sort((a, b) => Number(newEvidence.has(b.id)) - Number(newEvidence.has(a.id))).map((sig) => (
                     <div
                       key={sig.id}
-                      className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-1.5"
+                      className={`p-3.5 rounded-xl border space-y-1.5 ${newEvidence.has(sig.id) ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-slate-50'}`}
                     >
                       <div className="flex justify-between items-center text-[10px]">
-                        <span className="font-mono font-bold text-slate-500">Signal #{sig.id}</span>
+                        <span className="font-mono font-bold text-slate-500">
+                          Signal #{sig.id}
+                          {newEvidence.has(sig.id) && <span className="ml-1.5 bg-emerald-600 text-white px-1.5 py-0.5 rounded font-sans">NEW</span>}
+                        </span>
                         <span className="bg-sky-100 text-sky-800 px-1.5 py-0.5 rounded font-semibold uppercase">
                           {sig.source}
                         </span>
@@ -738,7 +778,7 @@ export default function MerchantApp() {
                         {sig.detected_quantity && (
                           <span>Qty: <strong>{sig.detected_quantity}</strong></span>
                         )}
-                        <span>Intent Score: <strong>{sig.intent_score}/100</strong></span>
+                        {sig.intent_score > 0 && <span>Intent Score: <strong>{sig.intent_score}/100</strong></span>}
                       </div>
                     </div>
                   ))
