@@ -1,5 +1,13 @@
-from pydantic_settings import BaseSettings, SettingsConfigDict
-from typing import Optional
+from typing import Annotated, Optional
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+# Private-network origins (phones on the same Wi-Fi as the demo laptop), any port.
+LAN_ORIGIN_REGEX = (
+    r"^https?://(localhost|127\.0\.0\.1|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}"
+    r"|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2})(:\d{1,5})?$"
+)
 
 
 class Settings(BaseSettings):
@@ -17,7 +25,9 @@ class Settings(BaseSettings):
     GEMINI_MODEL: str = "gemini-2.5-flash"
 
     # Comma-separated in .env, e.g. CORS_ORIGINS=http://localhost:5173,http://192.168.1.5:5173
-    CORS_ORIGINS: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    CORS_ORIGINS: Annotated[list[str], NoDecode] = [
+        "http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173", "http://127.0.0.1:4173",
+    ]
     # Allow any device on private LAN ranges to reach the dev server (phone demo on same Wi-Fi).
     CORS_ALLOW_LAN: bool = True
 
@@ -31,6 +41,17 @@ class Settings(BaseSettings):
     FEATURE_SHARE_KIT: bool = True
     FEATURE_SUPPLIER_MESSAGE: bool = True
     FEATURE_HINDI: bool = True
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def _split_origins(cls, v):
+        if isinstance(v, str):
+            return [o.strip() for o in v.split(",") if o.strip()]
+        return v
+
+    @property
+    def cors_origin_regex(self) -> Optional[str]:
+        return LAN_ORIGIN_REGEX if self.CORS_ALLOW_LAN else None
 
     @property
     def ai_available(self) -> bool:
