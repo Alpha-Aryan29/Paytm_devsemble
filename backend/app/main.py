@@ -1,9 +1,12 @@
+import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.database import ensure_schema
+from app.middleware import EdgeMiddleware
 from app.routers.opportunities import router as opportunities_router
 from app.routers.campaigns import router as campaigns_router
 from app.routers.public_storefront import router as public_router
@@ -34,12 +37,31 @@ def _seed_if_empty() -> None:
         db.close()
 
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+log = logging.getLogger("mitra")
+
 app = FastAPI(
     lifespan=lifespan,
     title=settings.APP_NAME,
     description="Paytm Merchant Growth AI MVP",
-    version="0.1.0",
+    version="0.2.0",
+    docs_url="/docs" if settings.EXPOSE_API_DOCS else None,
+    redoc_url="/redoc" if settings.EXPOSE_API_DOCS else None,
+    openapi_url="/openapi.json" if settings.EXPOSE_API_DOCS else None,
 )
+
+
+@app.exception_handler(Exception)
+async def unhandled_error(request: Request, exc: Exception):
+    """Never leak internals; log with the request id so a report can be traced."""
+    rid = request.scope.get("mitra_request_id", "-")
+    log.exception("Unhandled error on %s %s (request_id=%s)", request.method, request.url.path, rid)
+    return JSONResponse(status_code=500, content={"detail": "Something went wrong on our side.", "request_id": rid})
+
+
+# Auth, rate limits, request ids, security headers. Added BEFORE CORS so CORS stays outermost
+# and 401/429 responses still carry CORS headers.
+app.add_middleware(EdgeMiddleware)
 
 # CORS configuration
 app.add_middleware(

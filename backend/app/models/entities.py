@@ -7,13 +7,15 @@ from app.database import Base
 
 
 def hash_password(password: str) -> str:
-    """Hash password using PBKDF2 with SHA-256 (standard library only)."""
-    salt = "mitra_mock_salt"
-    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100000).hex()
+    """PBKDF2-SHA256 with a random per-user salt (app/security.py)."""
+    from app.security import hash_password as _hash
+    return _hash(password)
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return hash_password(plain_password) == hashed_password
+    """Constant-time check; also accepts hashes from the earlier fixed-salt scheme."""
+    from app.security import verify_password as _verify
+    return _verify(plain_password, hashed_password)
 
 
 class Merchant(Base):

@@ -4,7 +4,9 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.config import settings
 from app.models.entities import Merchant, verify_password
+from app.security import issue_token
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -25,6 +27,8 @@ class MerchantProfile(BaseModel):
 
 class LoginResponse(BaseModel):
     token: str
+    token_type: str = "Bearer"
+    expires_in: int
     merchant: MerchantProfile
     message: str
 
@@ -39,7 +43,8 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         )
 
     return LoginResponse(
-        token=f"mock_token_{merchant.id}_{merchant.email}",
+        token=issue_token(merchant.id),
+        expires_in=settings.TOKEN_TTL_SECONDS,
         merchant=MerchantProfile(
             id=merchant.id,
             name=merchant.name,

@@ -9,7 +9,7 @@ import { SoundboxControls, SoundboxToasts, useSoundbox } from '../components/Sou
 import { sizeSummary } from '../lib/sizes'
 import WhatIfStudio from '../components/WhatIfStudio'
 import XrayInputs, { ImportResult } from '../components/XrayInputs'
-import { api, AppConfig, DEFAULT_CONFIG, feature, rupees } from '../lib/api'
+import { api, AppConfig, DEFAULT_CONFIG, feature, getAuthToken, rupees, setAuthToken, UNAUTHORIZED_EVENT } from '../lib/api'
 import { usePolling } from '../lib/usePolling'
 import type { Campaign, CampaignPatch, Merchant, ReadinessData, Reservation } from '../lib/types'
 
@@ -90,6 +90,8 @@ function EmptyCampaign() {
 export default function MerchantApp() {
   // Auth state
   const [merchant, setMerchant] = useState<Merchant | null>(() => {
+    // A saved profile without a session token (older build, or expired/cleared) means "signed out".
+    if (!getAuthToken()) return null
     try {
       const saved = localStorage.getItem('mitra_merchant')
       return saved ? JSON.parse(saved) : null
@@ -139,7 +141,8 @@ export default function MerchantApp() {
     e.preventDefault()
     setLoginError(null)
     try {
-      const data = await api<{ merchant: Merchant }>('/api/auth/login', { body: { email, password } })
+      const data = await api<{ merchant: Merchant; token: string }>('/api/auth/login', { body: { email, password } })
+      setAuthToken(data.token)
       setMerchant(data.merchant)
       try {
         localStorage.setItem('mitra_merchant', JSON.stringify(data.merchant))
@@ -151,7 +154,8 @@ export default function MerchantApp() {
     }
   }
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
+    setAuthToken(null)
     setMerchant(null)
     setCampaigns([])
     setSelectedId(null)
@@ -160,7 +164,17 @@ export default function MerchantApp() {
     } catch {
       /* ignore */
     }
-  }
+  }, [])
+
+  // Session expired or rejected by the API -> back to sign-in with a clear message.
+  useEffect(() => {
+    const onUnauthorized = () => {
+      handleLogout()
+      setLoginError('Your session ended. Please sign in again.')
+    }
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+  }, [handleLogout])
 
   // 2. Opportunities (X-RAY)
   const fetchOpportunities = useCallback(async () => {

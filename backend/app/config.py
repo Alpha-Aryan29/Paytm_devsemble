@@ -20,6 +20,18 @@ class Settings(BaseSettings):
     # Hosted demo: seed the canonical demo state when the database is empty (Dockerfile sets true)
     SEED_DEMO_ON_EMPTY: bool = False
 
+    # --- Security ---
+    # HMAC key for session tokens. Set it in production; unset = random per process (sessions end on restart).
+    SECRET_KEY: Optional[str] = None
+    TOKEN_TTL_SECONDS: int = 12 * 60 * 60
+    # Merchant API (/api/*) requires a Bearer token from /api/auth/login; X-Merchant-Id is derived from it.
+    AUTH_REQUIRE_TOKEN: bool = True
+    # Per client IP, per minute (in-memory, per instance)
+    RATE_LIMIT_LOGIN_PER_MIN: int = 10
+    RATE_LIMIT_PUBLIC_WRITES_PER_MIN: int = 30
+    # Serve /docs and /openapi.json (switch off in production if the API should not be browsable)
+    EXPOSE_API_DOCS: bool = True
+
     # --- AI (text extraction / copy only; never pricing or approval) ---
     # Gemini is used only when AI_ENABLED and a key is present; otherwise deterministic fallbacks.
     AI_ENABLED: bool = True

@@ -89,7 +89,35 @@ to the laptop's Wi-Fi address automatically. `dev.ps1 lan-url` / `make lan-url` 
 | `AI_ENABLED` | `true` | Master switch for all Gemini calls. |
 | `CORS_ORIGINS` | localhost :5173 / :4173 | Comma-separated extra allowed origins. |
 | `CORS_ALLOW_LAN` | `true` | Allow private-network origins (phones on the same Wi-Fi). |
-| `FEATURE_*` | `true` | Per-feature switches: `LIVE_DASHBOARD`, `UPI_TOKEN`, `SOUNDBOX`, `BULK_ORDER`, `VOICE`, `WHATSAPP_IMPORT`, `SHARE_KIT`, `SUPPLIER_MESSAGE`, `HINDI`. |
+| `FEATURE_*` | `true` | Per-feature switches: `LIVE_DASHBOARD`, `UPI_TOKEN`, `SOUNDBOX`, `BULK_ORDER`, `VOICE`, `WHATSAPP_IMPORT`, `SHARE_KIT`, `SUPPLIER_MESSAGE`, `HINDI`, `AUTO_REFUND`, `WORKING_CAPITAL`, `SENDER_DEDUP`, `EVENT_DATE`. |
+| `SECRET_KEY` | random per process | HMAC key for session tokens. **Set in production** so sessions survive restarts. |
+| `TOKEN_TTL_SECONDS` | `43200` | Session length (12 h). |
+| `AUTH_REQUIRE_TOKEN` | `true` | Merchant API requires a Bearer session token. |
+| `RATE_LIMIT_LOGIN_PER_MIN` / `RATE_LIMIT_PUBLIC_WRITES_PER_MIN` | `10` / `30` | Per client IP. |
+| `EXPOSE_API_DOCS` | `true` | Serve `/docs` and `/openapi.json`. |
+| `SEED_DEMO_ON_EMPTY` | `false` | Seed the demo state when the database is empty (hosted demo). |
 
-Merchant identity is a mock: the dashboard sends `X-Merchant-Id` after login and every merchant endpoint requires it
-(401 without it, 403 on a mismatch). Replace it with real authentication before any non-demo use.
+### Security model
+
+- **Sign-in** returns an HMAC-SHA256 signed session token (expires after `TOKEN_TTL_SECONDS`). Every `/api/*` route except
+  sign-in, `/api/config` and the pure economics calculator needs `Authorization: Bearer <token>`.
+- The edge middleware (`backend/app/middleware.py`) **replaces** any client-sent `X-Merchant-Id` with the token's merchant,
+  so the per-resource ownership checks (401 / 403) run on a verified identity.
+- Passwords: PBKDF2-SHA256, 200k iterations, random per-user salt; constant-time comparison.
+- Rate limits on sign-in and on public storefront writes (429 + `Retry-After`).
+- Every response carries `X-Request-ID`, `X-Content-Type-Options`, `X-Frame-Options` and `Referrer-Policy`; `/api/*` is
+  `Cache-Control: no-store`. Unhandled errors return a generic message plus the request id (details only in server logs).
+- Public storefront endpoints never return costs, margins, budgets, credit or customer lists (tested).
+
+## Deployment
+
+| Part | Where | How |
+|---|---|---|
+| Frontend | Firebase Hosting (`paytm-mitra.web.app`) | `cd frontend && npm run build:firebase` then `firebase deploy --only hosting` from the repo root. API base comes from `frontend/.env.firebase`. |
+| API | Railway (or Cloud Run with the root `Dockerfile`) | Set `SECRET_KEY`, `CORS_ORIGINS=https://paytm-mitra.web.app,https://paytm-mitra.firebaseapp.com`, `CORS_ALLOW_LAN=false`, `SEED_DEMO_ON_EMPTY=true`. |
+
+CI (`.github/workflows/ci.yml`) runs the backend tests and both frontend builds on every push and pull request.
+
+**Known limits before real merchants:** SQLite resets when the hosted container restarts (move to Postgres via
+`DATABASE_URL`); rate limits are per instance (use Redis or the platform's limiter when scaling out); payments are
+mock-only by design (`ENV=MOCK`).

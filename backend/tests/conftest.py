@@ -23,6 +23,17 @@ from app.models.entities import Campaign, DemandSignal, Merchant, hash_password 
 
 settings.GEMINI_API_KEY = None
 settings.AI_ENABLED = False
+# Business-rule tests identify the merchant with X-Merchant-Id directly. The session-token layer in
+# front of it (app/middleware.py) is switched on and attacked in tests/test_security.py.
+settings.AUTH_REQUIRE_TOKEN = False
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits():
+    from app.middleware import login_limiter, public_write_limiter
+    login_limiter.reset()
+    public_write_limiter.reset()
+    yield
 
 M1 = {"X-Merchant-Id": "1"}
 M2 = {"X-Merchant-Id": "2"}
