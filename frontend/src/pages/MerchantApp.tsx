@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import GateChecklist from '../components/GateChecklist'
+import ProductionPanel from '../components/ProductionPanel'
 import { SoundboxControls, SoundboxToasts, useSoundbox } from '../components/Soundbox'
 import { sizeSummary } from '../lib/sizes'
 import WhatIfStudio from '../components/WhatIfStudio'
@@ -611,6 +612,7 @@ export default function MerchantApp() {
         {/* ========================================================================= */}
         {activeTab === 'readiness' && (
           selectedCampaign ? (
+            <div className="space-y-6">
             <GateChecklist
               campaign={selectedCampaign}
               readiness={readiness}
@@ -624,6 +626,14 @@ export default function MerchantApp() {
               onLaunch={handleLaunch}
               onPatch={(patch, label) => patchCampaign(patch, label, 'patch')}
             />
+            {['APPROVED', 'IN_PRODUCTION', 'FULFILLED'].includes(selectedCampaign.state) && mid && (
+              <ProductionPanel
+                campaignId={selectedCampaign.id}
+                merchantId={mid}
+                refreshKey={`${selectedCampaign.version}-${paidRes.length}`}
+              />
+            )}
+            </div>
           ) : (
             <EmptyCampaign />
           )
