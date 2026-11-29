@@ -96,6 +96,9 @@ to the laptop's Wi-Fi address automatically. `dev.ps1 lan-url` / `make lan-url` 
 | `RATE_LIMIT_LOGIN_PER_MIN` / `RATE_LIMIT_PUBLIC_WRITES_PER_MIN` | `10` / `30` | Per client IP. |
 | `EXPOSE_API_DOCS` | `true` | Serve `/docs` and `/openapi.json`. |
 | `SEED_DEMO_ON_EMPTY` | `false` | Seed the demo state when the database is empty (hosted demo). |
+| `DATABASE_URL` | `sqlite:///./mitra.db` | Also accepts `postgres://…` / `postgresql://…` (psycopg 3). Use Postgres in production so data survives restarts. |
+| `ENABLE_ELEVENLABS` + `ELEVENLABS_API_KEY` | off | Natural soundbox voice (server-side only; cached; 3.5 s timeout; browser voice fallback). |
+| `ELEVENLABS_MODEL` / `ELEVENLABS_FALLBACK_MODEL` | `eleven_v4_turbo` / `eleven_flash_v2_5` | Verified against `/v1/models`. Voice: `ELEVENLABS_SOUNDBOX_VOICE_ID`. |
 
 ### Security model
 
@@ -114,7 +117,7 @@ to the laptop's Wi-Fi address automatically. `dev.ps1 lan-url` / `make lan-url` 
 | Part | Where | How |
 |---|---|---|
 | Frontend | Firebase Hosting (`paytm-mitra.web.app`) | `cd frontend && npm run build:firebase` then `firebase deploy --only hosting` from the repo root. API base comes from `frontend/.env.firebase`. |
-| API | Railway (or Cloud Run with the root `Dockerfile`) | Set `SECRET_KEY`, `CORS_ORIGINS=https://paytm-mitra.web.app,https://paytm-mitra.firebaseapp.com`, `CORS_ALLOW_LAN=false`, `SEED_DEMO_ON_EMPTY=true`. |
+| API | Railway, deployed with `railway up` from the repo root (root `Dockerfile`; also runs on Cloud Run) | Set `SECRET_KEY`, `CORS_ORIGINS=https://paytm-mitra.web.app,https://paytm-mitra.firebaseapp.com`, `CORS_ALLOW_LAN=false`, `SEED_DEMO_ON_EMPTY=true`. |
 
 CI (`.github/workflows/ci.yml`) runs the backend tests and both frontend builds on every push and pull request.
 

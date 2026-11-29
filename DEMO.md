@@ -58,6 +58,10 @@ Remove it after the event with `Remove-NetFirewallRule -DisplayName "Mitra demo"
 
 ### Optional beats (if a judge asks, ~20 s each)
 
+- **Natural voice:** with `ENABLE_ELEVENLABS=true` and a key on the server, the soundbox speaks bookings in a natural
+  Hindi voice (badge **✨ AI voice** next to the soundbox controls). If the voice service is slow or down it silently
+  falls back to the browser voice, so the alert is never missed.
+
 - **"What if nobody books?"** Launch gate tab → *Demo tools: auto-refund guarantee* → **Simulate deadline now**
   (only on a campaign whose gate is failing). Every paid token is refunded through the mock adapter and the
   storefront shows "This batch did not go ahead". The storefront also shows the 🛡️ 100% auto-refund badge.
