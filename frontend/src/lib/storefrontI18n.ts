@@ -57,6 +57,12 @@ const STRINGS = {
     processing: 'Processing demo payment…',
     payNote: 'This is a mock Paytm UPI screen for the demo. No money moves and no real Paytm API is called. Your spots are held until you pay or the shop cancels them.',
     units: '{n} unit(s) · code {code}',
+    guaranteeTitle: '100% auto-refund guarantee',
+    guaranteeLine: 'If this batch isn\'t confirmed by {deadline} (it needs {target} bookings), your {token} token is refunded automatically.',
+    guaranteeProgress: '{paid} of {target} bookings paid',
+    guaranteeMet: 'Batch target reached: {paid} paid',
+    refundedTitle: 'This batch did not go ahead',
+    refundedLine: 'The deadline passed before the batch was confirmed, so every advance token has been refunded (demo payment).',
   },
   hi: {
     preorder: 'प्री-ऑर्डर',
@@ -112,6 +118,12 @@ const STRINGS = {
     processing: 'डेमो पेमेंट हो रहा है…',
     payNote: 'यह डेमो के लिए नकली Paytm UPI स्क्रीन है। कोई असली पैसा नहीं कटता और कोई असली Paytm API नहीं चलती। पेमेंट या दुकान के कैंसल करने तक आपकी जगह रुकी रहेगी।',
     units: '{n} पीस · कोड {code}',
+    guaranteeTitle: '100% ऑटो-रिफ़ंड गारंटी',
+    guaranteeLine: 'अगर {deadline} तक यह बैच कन्फर्म नहीं हुआ ({target} बुकिंग चाहिए), तो आपका {token} टोकन अपने-आप वापस हो जाएगा।',
+    guaranteeProgress: '{target} में से {paid} बुकिंग का पेमेंट हो गया',
+    guaranteeMet: 'बैच का टारगेट पूरा: {paid} पेमेंट हो गए',
+    refundedTitle: 'यह बैच नहीं बन पाया',
+    refundedLine: 'बैच कन्फर्म होने से पहले डेडलाइन निकल गई, इसलिए सभी एडवांस टोकन वापस कर दिए गए हैं (डेमो पेमेंट)।',
   },
 } as const
 

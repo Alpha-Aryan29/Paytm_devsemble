@@ -10,13 +10,17 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
+from app.engine.expiry import EXPIRED_STATE
+from app.engine.readiness import evaluate_readiness
 from app.models.entities import Campaign, Reservation
 from app.schemas.campaign import (
+    RefundGuarantee,
     CreateReservationRequest,
     PayReservationRequest,
     PublicCampaignResponse,
     PublicReservationResponse,
 )
+from app.services.refunds import expire_if_due
 from app.services.payments import PAID, PENDING, apply_payment_event, new_mock_event_id
 
 router = APIRouter(prefix="/public/campaigns", tags=["Public Storefront"])
@@ -53,8 +57,10 @@ def get_public_campaign(
             detail="Campaign is not currently available.",
         )
 
+    expire_if_due(db, campaign)  # deadline passed with the gate failing -> tokens refunded
+
     spots_left = max(0, campaign.max_units - campaign.reserved_units)
-    is_active = campaign.state in RESERVABLE_STATES
+    is_active = campaign.state in RESERVABLE_STATES and not _deadline_passed(campaign)
 
     return PublicCampaignResponse(
         title=campaign.title,
@@ -74,6 +80,32 @@ def get_public_campaign(
         is_active=is_active,
         merchant_name=campaign.merchant.name if campaign.merchant else None,
         copy_hi=campaign.copy_hi if settings.FEATURE_HINDI else None,
+        guarantee=_guarantee(db, campaign),
+    )
+
+
+def _deadline_passed(campaign: Campaign) -> bool:
+    """Bookings close at the deadline (only enforced together with the auto-refund promise)."""
+    if not settings.FEATURE_AUTO_REFUND or campaign.ends_at is None:
+        return False
+    ends = campaign.ends_at if campaign.ends_at.tzinfo else campaign.ends_at.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) >= ends
+
+
+def _guarantee(db: Session, campaign: Campaign) -> Optional[RefundGuarantee]:
+    """Counts for the storefront trust badge: the batch target and paid units. No costs, no customers."""
+    if not settings.FEATURE_AUTO_REFUND or campaign.voucher_deposit_paise <= 0:
+        return None
+    if campaign.state not in RESERVABLE_STATES and campaign.state != EXPIRED_STATE:
+        return None
+    reservations = db.query(Reservation).filter(Reservation.campaign_id == campaign.id).all()
+    report = evaluate_readiness(campaign, reservations, campaign.merchant)
+    return RefundGuarantee(
+        target_units=report.buffered_target_units,
+        paid_units=report.confirmed_units,
+        deadline=campaign.ends_at,
+        token_paise=campaign.voucher_deposit_paise,
+        refunded=campaign.state == EXPIRED_STATE,
     )
 
 
@@ -144,6 +176,12 @@ def create_public_reservation(
     if existing:
         return _response(campaign, existing, "Idempotent replay: Returning previously created reservation.")
 
+    expire_if_due(db, campaign)
+    if campaign.state == EXPIRED_STATE or _deadline_passed(campaign):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Bookings for this batch have closed (the deadline has passed).",
+        )
     if campaign.state not in RESERVABLE_STATES:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

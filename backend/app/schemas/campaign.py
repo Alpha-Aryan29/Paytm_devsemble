@@ -130,6 +130,7 @@ class PublicCampaignResponse(BaseModel):
     is_active: bool
     merchant_name: Optional[str] = None
     copy_hi: Optional[Dict[str, Optional[str]]] = None
+    guarantee: Optional["RefundGuarantee"] = None
 
 
 SIZES = ("S", "M", "L", "XL", "XXL")
@@ -273,3 +274,31 @@ class ShareKitResponse(BaseModel):
     token_paise: int
     spots_left: int
     ends_at: Optional[datetime] = None
+
+
+class EvaluateExpiryRequest(BaseModel):
+    merchant_id: Optional[int] = None
+    # Demo only (ENV=MOCK): treat the booking deadline as reached now.
+    simulate_deadline: bool = False
+
+
+class ExpiryResponse(BaseModel):
+    campaign_id: int
+    action: str  # REFUNDED | ALREADY_REFUNDED | NONE
+    reason: str
+    state: str
+    refunded_reservations: int
+    refunded_paise: int
+    released_holds: int
+    payments: str = "MOCK"
+
+
+class RefundGuarantee(BaseModel):
+    """Public trust badge. Counts only; never costs, margins or customer details (Hard Rule #4)."""
+    target_units: int
+    paid_units: int
+    deadline: Optional[datetime] = None
+    token_paise: int
+    refunded: bool = False
+
+PublicCampaignResponse.model_rebuild()

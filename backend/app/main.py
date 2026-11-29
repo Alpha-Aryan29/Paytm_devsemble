@@ -1,6 +1,9 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
+from app.database import ensure_schema
 from app.routers.opportunities import router as opportunities_router
 from app.routers.campaigns import router as campaigns_router
 from app.routers.public_storefront import router as public_router
@@ -8,7 +11,15 @@ from app.routers.auth import router as auth_router
 from app.routers.economics_api import router as economics_router
 from app.routers.payments import router as payments_router
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Adds columns introduced after a local mitra.db was created (no-op on a fresh database).
+    ensure_schema()
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title=settings.APP_NAME,
     description="Paytm Merchant Growth AI MVP",
     version="0.1.0",

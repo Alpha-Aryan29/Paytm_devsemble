@@ -24,6 +24,7 @@ class CampaignState(str, Enum):
     FULFILLED = "FULFILLED"
     PAUSED = "PAUSED"
     CANCELLED = "CANCELLED"
+    EXPIRED_REFUNDED = "EXPIRED_REFUNDED"  # deadline passed with the gate failing; tokens refunded
 
 
 class InvalidStateTransitionError(Exception):
@@ -334,13 +335,14 @@ def _attach_fixes(
 
 VALID_TRANSITIONS: Dict[CampaignState, List[CampaignState]] = {
     CampaignState.DRAFT: [CampaignState.VALIDATING, CampaignState.CANCELLED],
-    CampaignState.VALIDATING: [CampaignState.READY, CampaignState.DRAFT, CampaignState.PAUSED, CampaignState.CANCELLED],
-    CampaignState.READY: [CampaignState.APPROVED, CampaignState.VALIDATING, CampaignState.PAUSED, CampaignState.CANCELLED],
+    CampaignState.VALIDATING: [CampaignState.READY, CampaignState.DRAFT, CampaignState.PAUSED, CampaignState.CANCELLED, CampaignState.EXPIRED_REFUNDED],
+    CampaignState.READY: [CampaignState.APPROVED, CampaignState.VALIDATING, CampaignState.PAUSED, CampaignState.CANCELLED, CampaignState.EXPIRED_REFUNDED],
     CampaignState.APPROVED: [CampaignState.IN_PRODUCTION, CampaignState.VALIDATING, CampaignState.PAUSED, CampaignState.CANCELLED],
     CampaignState.IN_PRODUCTION: [CampaignState.FULFILLED, CampaignState.PAUSED, CampaignState.CANCELLED],
     CampaignState.FULFILLED: [],  # Terminal
-    CampaignState.PAUSED: [CampaignState.VALIDATING, CampaignState.READY, CampaignState.APPROVED, CampaignState.IN_PRODUCTION, CampaignState.CANCELLED],
+    CampaignState.PAUSED: [CampaignState.VALIDATING, CampaignState.READY, CampaignState.APPROVED, CampaignState.IN_PRODUCTION, CampaignState.CANCELLED, CampaignState.EXPIRED_REFUNDED],
     CampaignState.CANCELLED: [],  # Terminal
+    CampaignState.EXPIRED_REFUNDED: [],  # Terminal (engine/expiry.py)
 }
 
 

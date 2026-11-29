@@ -6,7 +6,7 @@ import { SoundboxControls, SoundboxToasts, useSoundbox } from '../components/Sou
 import { sizeSummary } from '../lib/sizes'
 import WhatIfStudio from '../components/WhatIfStudio'
 import XrayInputs, { ImportResult } from '../components/XrayInputs'
-import { api, AppConfig, DEFAULT_CONFIG, feature } from '../lib/api'
+import { api, AppConfig, DEFAULT_CONFIG, feature, rupees } from '../lib/api'
 import { usePolling } from '../lib/usePolling'
 import type { Campaign, CampaignPatch, Merchant, ReadinessData, Reservation } from '../lib/types'
 
@@ -287,6 +287,24 @@ export default function MerchantApp() {
       setLaunchMessage(`🚀 Launched! Version ${data.campaign.version} locked. Production can start.`)
       await refreshLive()
     })
+
+  // Demo (ENV=MOCK): treat the booking deadline as reached; the backend refunds tokens if the gate fails.
+  const handleSimulateDeadline = () => {
+    if (!window.confirm('Pretend the booking deadline is now? If the launch gate is not passing, every paid token is refunded and bookings close. Reset the demo to undo.')) return
+    return withBusy('expiry', async () => {
+      if (!selectedId) return
+      const out = await api<{ action: string; reason: string; refunded_reservations: number; refunded_paise: number }>(
+        `/api/campaigns/${selectedId}/evaluate-expiry`,
+        { method: 'POST', body: { simulate_deadline: true }, merchantId: mid },
+      )
+      setLaunchMessage(
+        out.action === 'REFUNDED'
+          ? `↩️ Deadline reached with the gate failing: refunded ${out.refunded_reservations} token(s), ${rupees(out.refunded_paise)} (demo payment).`
+          : `ℹ️ ${out.reason}`,
+      )
+      await refreshLive()
+    })
+  }
 
   const handleCancelReservation = async (reservationId: number) => {
     if (!selectedId) return
@@ -630,6 +648,7 @@ export default function MerchantApp() {
               onPublish={handlePublish}
               onLaunch={handleLaunch}
               onPatch={(patch, label) => patchCampaign(patch, label, 'patch')}
+              onSimulateDeadline={feature(config, 'auto_refund') ? handleSimulateDeadline : undefined}
             />
             {['VALIDATING', 'READY', 'APPROVED'].includes(selectedCampaign.state) && mid && feature(config, 'share_kit') && (
               <ShareKit campaignId={selectedCampaign.id} merchantId={mid} refreshKey={`${selectedCampaign.version}-${selectedCampaign.reserved_units}`} />
@@ -718,7 +737,7 @@ export default function MerchantApp() {
                                   : 'bg-slate-100 text-slate-500'
                             }`}
                           >
-                            {r.status === 'CONFIRMED' ? '✓ Paid' : r.status === 'PENDING_PAYMENT' ? '⏳ Awaiting token' : r.status === 'REDEEMED' ? '✓ Collected' : r.status.toLowerCase()}
+                            {r.status === 'CONFIRMED' ? '✓ Paid' : r.status === 'PENDING_PAYMENT' ? '⏳ Awaiting token' : r.status === 'REDEEMED' ? '✓ Collected' : r.status === 'REFUNDED' ? '↩️ Refunded' : r.status.toLowerCase()}
                           </span>
                         </td>
                         <td className="py-3 px-4 text-right">

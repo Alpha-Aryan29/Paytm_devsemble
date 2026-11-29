@@ -24,6 +24,15 @@ interface PublicCampaign {
   is_active: boolean
   merchant_name?: string | null
   copy_hi?: Partial<Record<'title' | 'item_name' | 'description' | 'marketing_copy' | 'terms', string | null>> | null
+  guarantee?: Guarantee | null
+}
+
+interface Guarantee {
+  target_units: number
+  paid_units: number
+  deadline: string | null
+  token_paise: number
+  refunded: boolean
 }
 
 const MAX_SINGLE = 5
@@ -275,6 +284,8 @@ export default function PublicStorefront() {
           {campaign.ends_at && <Countdown endsAt={campaign.ends_at} t={t} />}
         </div>
 
+        {campaign.guarantee && <GuaranteeBadge g={campaign.guarantee} lang={activeLang} t={t} />}
+
         {/* Pay / confirmation / form */}
         <div id="booking" className="scroll-mt-14" />
         {reservation && !reservation.is_paid && (
@@ -373,7 +384,7 @@ export default function PublicStorefront() {
               </form>
             ) : (
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-sm text-slate-600">
-                {isSoldOut ? t('soldOut') : t('inactive')}
+                {campaign.guarantee?.refunded ? t('refundedLine') : isSoldOut ? t('soldOut') : t('inactive')}
               </div>
             )}
           </div>
@@ -389,6 +400,30 @@ export default function PublicStorefront() {
           Powered by Paytm Mitra · Demo · ENV={config.env}
         </div>
       </div>
+    </div>
+  )
+}
+
+function GuaranteeBadge({ g, lang, t }: { g: Guarantee; lang: string; t: T }) {
+  if (g.refunded) {
+    return (
+      <div className="mx-5 my-4 rounded-xl border border-slate-300 bg-slate-100 p-3 text-xs text-slate-700" role="status">
+        <p className="font-extrabold text-slate-900">↩️ {t('refundedTitle')}</p>
+      </div>
+    )
+  }
+  const deadline = g.deadline
+    ? new Date(g.deadline.endsWith('Z') || g.deadline.includes('+') ? g.deadline : g.deadline + 'Z')
+        .toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN', { day: 'numeric', month: 'short' })
+    : '—'
+  const met = g.paid_units >= g.target_units
+  return (
+    <div className="mx-5 my-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+      <p className="font-extrabold">🛡️ {t('guaranteeTitle')}</p>
+      <p className="mt-1 leading-relaxed">{t('guaranteeLine', { deadline, target: g.target_units, token: rupees(g.token_paise) })}</p>
+      <p className="mt-1.5 font-bold">
+        {met ? t('guaranteeMet', { paid: g.paid_units }) : t('guaranteeProgress', { paid: g.paid_units, target: g.target_units })}
+      </p>
     </div>
   )
 }

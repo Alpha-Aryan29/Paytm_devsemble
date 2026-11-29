@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     FEATURE_SHARE_KIT: bool = True
     FEATURE_SUPPLIER_MESSAGE: bool = True
     FEATURE_HINDI: bool = True
+    # Deadline auto-refund of advance tokens when the launch gate fails (+ storefront guarantee badge)
+    FEATURE_AUTO_REFUND: bool = True
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

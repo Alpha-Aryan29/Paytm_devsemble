@@ -15,6 +15,7 @@ from app.ai.supplier_copy import polish_supplier_message
 from app.ai.translate import translate_campaign_copy
 from app.config import settings
 from app.engine.economics import contribution_report
+from app.services.refunds import expire_and_refund, expire_if_due
 from app.services.share_kit import share_messages, storefront_url, valid_origin
 from app.services.share_kit import whatsapp_url as share_whatsapp_url
 from app.engine.production_plan import (
@@ -35,6 +36,8 @@ from app.engine.readiness import (
 from app.schemas.campaign import (
     CampaignResponse,
     CreateCampaignRequest,
+    EvaluateExpiryRequest,
+    ExpiryResponse,
     LaunchCampaignResponse,
     LaunchPlanResponse,
     ProductionPlanResponse,
@@ -288,6 +291,9 @@ def get_campaign_readiness(
 
     eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     _verify_merchant_ownership(db, campaign, eff_merchant_id)
+
+    # Deadline passed with the gate failing -> refund tokens now (idempotent; flag-gated).
+    expire_if_due(db, campaign)
 
     merchant = db.query(Merchant).filter(Merchant.id == campaign.merchant_id).first()
     reservations = db.query(Reservation).filter(Reservation.campaign_id == campaign.id).all()
@@ -689,3 +695,29 @@ def translate_campaign(
     db.commit()
     db.refresh(campaign)
     return campaign
+
+
+@router.post("/{campaign_id}/evaluate-expiry", response_model=ExpiryResponse)
+def evaluate_expiry(
+    campaign_id: int,
+    payload: EvaluateExpiryRequest,
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
+    db: Session = Depends(get_db),
+):
+    """Check the booking deadline; if it passed and the gate failed, refund every paid token.
+
+    Decision in engine/expiry.py; refunds go through the MOCK adapter, one per reservation
+    (event_id "refund:<id>"), so calling this twice never refunds twice.
+    `simulate_deadline` (demo button) is accepted only with ENV=MOCK.
+    """
+    if not settings.FEATURE_AUTO_REFUND:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Auto-refund is switched off.")
+    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
+    if not campaign:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
+    _verify_merchant_ownership(db, campaign, resolve_merchant_id(x_merchant_id, payload.merchant_id))
+    if payload.simulate_deadline and settings.ENV.upper() != "MOCK":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Simulating the deadline is a demo-only (ENV=MOCK) tool.")
+
+    out = expire_and_refund(db, campaign, simulate_deadline=payload.simulate_deadline)
+    return ExpiryResponse(campaign_id=campaign.id, **out.__dict__)

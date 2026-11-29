@@ -23,6 +23,8 @@ interface Props {
   onPublish: () => void
   onLaunch: () => void
   onPatch: (patch: CampaignPatch, label: string) => void
+  /** FEATURE_AUTO_REFUND: demo button that treats the booking deadline as reached now. */
+  onSimulateDeadline?: () => void
 }
 
 export default function GateChecklist(p: Props) {
@@ -32,6 +34,9 @@ export default function GateChecklist(p: Props) {
   const isLive = LIVE_STATES.includes(c.state)
   const launched = c.state === 'APPROVED' || c.state === 'IN_PRODUCTION' || c.state === 'FULFILLED'
   const canLaunch = !!r?.is_ready && (c.state === 'VALIDATING' || c.state === 'READY')
+  const expired = c.state === 'EXPIRED_REFUNDED'
+  const refunded = p.reservations.filter((x) => x.status === 'REFUNDED')
+  const refundedPaise = refunded.reduce((s, x) => s + x.deposit_paid_paise, 0)
 
   return (
     <div className="space-y-6">
@@ -63,7 +68,7 @@ export default function GateChecklist(p: Props) {
               {p.busy === 'publish' ? 'Publishing…' : 'Publish storefront'}
             </button>
           )}
-          {!launched && (
+          {!launched && !expired && (
             <button
               onClick={p.onLaunch}
               disabled={!canLaunch || !!p.busy}
@@ -75,6 +80,14 @@ export default function GateChecklist(p: Props) {
           )}
         </div>
       </div>
+
+      {expired && (
+        <div className="bg-slate-100 border border-slate-300 text-slate-800 text-xs px-4 py-3 rounded-xl">
+          <span className="font-bold">↩️ Deadline passed without the gate passing.</span>{' '}
+          Refunded {refunded.length} advance token(s), {rupees(refundedPaise)} in total, through the mock Paytm adapter (ENV=MOCK).
+          Nothing was printed, so nothing was lost.
+        </div>
+      )}
 
       {p.message && (
         <div className="bg-slate-900 text-white text-xs font-semibold px-4 py-3 rounded-xl">{p.message}</div>
@@ -113,6 +126,23 @@ export default function GateChecklist(p: Props) {
             )
           })}
       </div>
+
+      {p.onSimulateDeadline && !launched && !expired && isLive && (
+        <details className="bg-white rounded-2xl border border-dashed border-slate-300 p-4 text-xs text-slate-600">
+          <summary className="font-bold text-slate-700 cursor-pointer">Demo tools: auto-refund guarantee</summary>
+          <p className="mt-2">
+            At the booking deadline, if the gate has not passed, every paid token is refunded automatically and bookings close.
+            This button pretends the deadline is now. It cannot be undone except by resetting the demo.
+          </p>
+          <button
+            disabled={!!p.busy}
+            onClick={p.onSimulateDeadline}
+            className="mt-2 px-3 py-1.5 rounded-lg text-[11px] font-bold border bg-slate-50 border-slate-300 text-slate-800 hover:bg-slate-100 disabled:opacity-50"
+          >
+            {p.busy === 'expiry' ? 'Checking…' : 'Simulate deadline now'}
+          </button>
+        </details>
+      )}
     </div>
   )
 }
@@ -188,6 +218,7 @@ function StateBadge({ state }: { state: string }) {
     APPROVED: ['Launched', 'bg-emerald-600 text-white border-emerald-600'],
     IN_PRODUCTION: ['In production', 'bg-emerald-600 text-white border-emerald-600'],
     PAUSED: ['Paused', 'bg-amber-50 text-amber-800 border-amber-200'],
+    EXPIRED_REFUNDED: ['Expired · tokens refunded', 'bg-slate-200 text-slate-700 border-slate-300'],
   }
   const [label, cls] = map[state] || [state, 'bg-slate-100 text-slate-600 border-slate-200']
   return <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${cls}`}>{label}</span>
