@@ -118,6 +118,7 @@ def test_public_responses_never_leak_costs_or_other_customers(client, db_session
     assert first["voucher_code"] not in str(second)
     assert "first-customer" not in str(second)
     assert "9000000001" not in str(public)
+    assert public["merchant_name"] == "Sharma Print Studio"
 
 
 def test_invalid_size_rejected(client, db_session):

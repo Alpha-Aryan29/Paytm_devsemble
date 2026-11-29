@@ -72,6 +72,7 @@ def get_public_campaign(
         state=campaign.state,
         ends_at=campaign.ends_at,
         is_active=is_active,
+        merchant_name=campaign.merchant.name if campaign.merchant else None,
     )
 
 

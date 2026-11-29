@@ -126,6 +126,7 @@ class PublicCampaignResponse(BaseModel):
     state: str
     ends_at: Optional[datetime] = None
     is_active: bool
+    merchant_name: Optional[str] = None
 
 
 SIZES = ("S", "M", "L", "XL", "XXL")
