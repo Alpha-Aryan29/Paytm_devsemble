@@ -66,12 +66,13 @@ def fallback_keyword_extractor(text: str) -> EnquiryExtraction:
         )
 
     # 2. Item Category Identification
+    # Whole-word matching: plain substring matching classed "committee" (con-"tee") as a T-shirt.
     item = None
-    if any(k in lower for k in ["t-shirt", "tshirt", "t-shirts", "tshirts", "tees", "tee", "jersey", "polo"]):
+    if re.search(r"\bt-?shirts?\b|\btees?\b|\bjerseys?\b|\bpolos?\b", lower):
         item = "t_shirt"
-    elif any(k in lower for k in ["hoodie", "hoodies", "pullover", "zipper"]):
+    elif re.search(r"\bhoodies?\b|\bpullovers?\b|\bzippers?\b", lower):
         item = "hoodie"
-    elif any(k in lower for k in ["mug", "mugs", "coffee mug"]):
+    elif re.search(r"\bmugs?\b", lower):
         item = "mug"
 
     # If no merchandise category matched, consider it noise
