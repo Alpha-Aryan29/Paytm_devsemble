@@ -147,6 +147,41 @@ def admin_list_all_products(
     return [product_to_out(p, s) for p, s in rows]
 
 
+@router.patch("/products/{product_id}", response_model=ProductOut)
+def admin_update_product(
+    product_id: int,
+    payload: ProductPatch,
+    _: str = Depends(require_super_admin),
+    db: Session = Depends(get_db),
+):
+    product = db.query(Product).filter(Product.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found.")
+    updates = payload.model_dump(exclude_unset=True)
+    for k, v in updates.items():
+        setattr(product, k, v)
+    if product.mrp_paise < product.price_paise:
+        product.mrp_paise = product.price_paise
+    db.commit()
+    db.refresh(product)
+    shop = db.query(Shop).filter(Shop.id == product.shop_id).one()
+    return product_to_out(product, shop)
+
+
+@router.delete("/products/{product_id}")
+def admin_delete_product(
+    product_id: int,
+    _: str = Depends(require_super_admin),
+    db: Session = Depends(get_db),
+):
+    product = db.query(Product).filter(Product.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found.")
+    db.delete(product)
+    db.commit()
+    return {"deleted": True, "id": product_id}
+
+
 @router.get("/orders", response_model=List[OrderOut])
 def admin_list_all_orders(
     shop_id: Optional[int] = Query(None),

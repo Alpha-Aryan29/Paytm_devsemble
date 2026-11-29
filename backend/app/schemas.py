@@ -64,6 +64,7 @@ class ProductCreate(BaseModel):
     stock_qty: int = Field(default=20, ge=0, le=10000)
     is_available: bool = True
     emoji: str = Field(default="🛍️", max_length=16)
+    image_url: Optional[str] = None
     description: Optional[str] = None
 
 
@@ -76,6 +77,8 @@ class ProductPatch(BaseModel):
     stock_qty: Optional[int] = Field(default=None, ge=0, le=10000)
     is_available: Optional[bool] = None
     emoji: Optional[str] = None
+    image_url: Optional[str] = None
+    description: Optional[str] = None
 
 
 class BulkProductsRequest(BaseModel):
@@ -98,6 +101,7 @@ class ProductOut(BaseModel):
     stock_qty: int
     is_available: bool
     emoji: str
+    image_url: Optional[str] = None
     description: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)

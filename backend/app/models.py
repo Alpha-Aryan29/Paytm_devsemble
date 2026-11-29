@@ -47,6 +47,7 @@ class Product(Base):
     stock_qty = Column(Integer, default=20, nullable=False)
     is_available = Column(Boolean, default=True, nullable=False)
     emoji = Column(String(16), default="🛍️", nullable=False)
+    image_url = Column(Text, nullable=True)
     description = Column(Text, nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())

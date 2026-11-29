@@ -67,6 +67,7 @@ def product_to_out(p: Product, shop: Shop) -> ProductOut:
         stock_qty=p.stock_qty,
         is_available=p.is_available,
         emoji=p.emoji,
+        image_url=p.image_url,
         description=p.description,
     )
 
@@ -172,6 +173,7 @@ def add_product(shop_id: int, payload: ProductCreate, db: Session = Depends(get_
         stock_qty=payload.stock_qty,
         is_available=payload.is_available,
         emoji=payload.emoji.strip() or "🛍️",
+        image_url=payload.image_url,
         description=payload.description,
     )
     db.add(product)

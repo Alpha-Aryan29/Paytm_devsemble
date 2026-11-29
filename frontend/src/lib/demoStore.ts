@@ -620,11 +620,13 @@ export async function handleDemoRequest<T>(
       name: b.name,
       category: b.category,
       unit_label: b.unit_label || '1 unit',
-      price_paise: b.price_paise,
-      mrp_paise: Math.max(b.price_paise, b.mrp_paise || b.price_paise),
+      price_paise: Number(b.price_paise) || 0,
+      mrp_paise: Math.max(Number(b.price_paise) || 0, Number(b.mrp_paise) || Number(b.price_paise) || 0),
       stock_qty: Number(b.stock_qty) || 0,
-      is_available: true,
+      is_available: b.is_available !== undefined ? Boolean(b.is_available) : true,
       emoji: b.emoji || '🛍️',
+      image_url: b.image_url || null,
+      description: b.description || null,
     }
     st.products.unshift(prod)
     saveState(st)
@@ -655,13 +657,22 @@ export async function handleDemoRequest<T>(
     return created as T
   }
 
-  if (/^\/api\/products\/\d+$/.test(pathname) && method === 'PATCH') {
-    const pid = Number(pathname.split('/')[3])
+  if ((/^\/api\/products\/\d+$/.test(pathname) || /^\/api\/admin\/products\/\d+$/.test(pathname)) && (method === 'PATCH' || method === 'PUT')) {
+    const pid = Number(pathname.split('/').pop())
     const prod = st.products.find((p) => p.id === pid)
     if (!prod) throw new Error('Product not found.')
     Object.assign(prod, opts.body)
     saveState(st)
     return enrichProduct(prod, st) as T
+  }
+
+  if ((/^\/api\/products\/\d+$/.test(pathname) || /^\/api\/admin\/products\/\d+$/.test(pathname)) && method === 'DELETE') {
+    const pid = Number(pathname.split('/').pop())
+    const idx = st.products.findIndex((p) => p.id === pid)
+    if (idx === -1) throw new Error('Product not found.')
+    const deleted = st.products.splice(idx, 1)[0]
+    saveState(st)
+    return { success: true, deleted_id: pid, product: enrichProduct(deleted, st) } as T
   }
 
   if (pathname === '/api/orders' && method === 'GET') {
