@@ -209,7 +209,7 @@ def test_ranking_formula_weights():
 # ---------------------------------------------------------------------------
 
 def test_generate_opportunities_endpoint(client, test_db):
-    response = client.post("/api/opportunities/generate", json={"merchant_id": 1})
+    response = client.post("/api/opportunities/generate", json={"merchant_id": 1}, headers={"X-Merchant-Id": "1"})
     assert response.status_code == 200
     data = response.json()
 

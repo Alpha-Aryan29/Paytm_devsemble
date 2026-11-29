@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from app.config import settings
 from app.database import Base, get_db
 from app.main import app
 from app.models.entities import (
@@ -76,6 +77,7 @@ def db_session():
         yield session
     finally:
         session.close()
+        session.get_bind().dispose()  # release SQLite file handle (required on Windows)
         if os.path.exists(tmp_path):
             os.unlink(tmp_path)
 
@@ -282,7 +284,9 @@ def test_public_campaign_endpoint_protects_costs_and_margins(client, db_session)
 # 5. Public POST /public/campaigns/{slug}/reservations (Atomic + Idempotent + Mock)
 # ---------------------------------------------------------------------------
 
-def test_atomic_and_idempotent_reservation(client, db_session):
+def test_atomic_and_idempotent_reservation(client, db_session, monkeypatch):
+    # Legacy instant-confirm path (FEATURE_UPI_TOKEN off). Token flow: tests/test_upi_token.py
+    monkeypatch.setattr(settings, "FEATURE_UPI_TOKEN", False)
     campaign = Campaign(
         merchant_id=1,
         title="Limited Edition Batch",

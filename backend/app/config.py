@@ -1,16 +1,71 @@
-from pydantic_settings import BaseSettings, SettingsConfigDict
-from typing import Optional
+from typing import Annotated, Optional
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+# Private-network origins (phones on the same Wi-Fi as the demo laptop), any port.
+LAN_ORIGIN_REGEX = (
+    r"^https?://(localhost|127\.0\.0\.1|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}"
+    r"|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2})(:\d{1,5})?$"
+)
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     APP_NAME: str = "MITRA Merchant Growth AI"
+    # ENV only controls the payment adapter label/guard. Payments are always MOCK in this MVP.
     ENV: str = "MOCK"
     DATABASE_URL: str = "sqlite:///./mitra.db"
+
+    # --- AI (text extraction / copy only; never pricing or approval) ---
+    # Gemini is used only when AI_ENABLED and a key is present; otherwise deterministic fallbacks.
+    AI_ENABLED: bool = True
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_MODEL: str = "gemini-2.5-flash"
-    CORS_ORIGINS: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+    # Comma-separated in .env, e.g. CORS_ORIGINS=http://localhost:5173,http://192.168.1.5:5173
+    CORS_ORIGINS: Annotated[list[str], NoDecode] = [
+        "http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173", "http://127.0.0.1:4173",
+    ]
+    # Allow any device on private LAN ranges to reach the dev server (phone demo on same Wi-Fi).
+    CORS_ALLOW_LAN: bool = True
+
+    # --- Feature flags: switch a broken feature off before the demo ---
+    FEATURE_LIVE_DASHBOARD: bool = True
+    FEATURE_UPI_TOKEN: bool = True
+    FEATURE_SOUNDBOX: bool = True
+    FEATURE_BULK_ORDER: bool = True
+    FEATURE_VOICE: bool = True
+    FEATURE_WHATSAPP_IMPORT: bool = True
+    FEATURE_SHARE_KIT: bool = True
+    FEATURE_SUPPLIER_MESSAGE: bool = True
+    FEATURE_HINDI: bool = True
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def _split_origins(cls, v):
+        if isinstance(v, str):
+            return [o.strip() for o in v.split(",") if o.strip()]
+        return v
+
+    @property
+    def cors_origin_regex(self) -> Optional[str]:
+        return LAN_ORIGIN_REGEX if self.CORS_ALLOW_LAN else None
+
+    @property
+    def ai_available(self) -> bool:
+        key = (self.GEMINI_API_KEY or "").strip()
+        # A copied placeholder (e.g. "your_gemini_api_key_here") must not trigger dozens of failing calls.
+        placeholder = not key or key.lower().startswith(("your_", "your-", "<", "changeme", "xxx"))
+        return bool(self.AI_ENABLED and not placeholder)
+
+    def feature_flags(self) -> dict[str, bool]:
+        return {
+            name[len("FEATURE_"):].lower(): getattr(self, name)
+            for name in type(self).model_fields
+            if name.startswith("FEATURE_")
+        }
 
 
 settings = Settings()

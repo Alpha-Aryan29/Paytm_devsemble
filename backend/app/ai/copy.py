@@ -34,15 +34,15 @@ def fallback_copy_generator(title: str, product_category: str, item_name: str) -
     )
 
     marketing_copy = (
-        f"🔥 Flash Pre-Order: Get your official {title} at exclusive group rates! "
-        f"Reserve your piece with just a token deposit before the batch closes."
+        f"Reserve your official {title} with a small advance token. "
+        f"We print only when enough orders are confirmed."
     )
 
     terms = (
-        "1. Reservation deposit confirms your order slot and locks the group discount price.\n"
-        "2. Balance payment due upon in-store pickup or dispatch.\n"
-        "3. Standard sizes (S, M, L, XL, XXL) confirmed prior to printing.\n"
-        "4. Non-refundable after production cutoff."
+        "1. A small advance token reserves your size. Pay the balance at pickup.\n"
+        "2. Printing starts only if the batch is confirmed. If not, your token is fully refunded.\n"
+        "3. Sizes S, M, L, XL, XXL.\n"
+        "4. Show your reservation code at the counter."
     )
 
     return CampaignCopy(
@@ -63,11 +63,11 @@ def generate_campaign_copy(
 
     Uses Gemini if available and not in MOCK, otherwise uses deterministic template.
     """
-    if not settings.GEMINI_API_KEY or settings.ENV == "MOCK":
+    if not settings.ai_available:
         return fallback_copy_generator(title, product_category, item_name)
 
     prompt = f"""You are an expert marketing copywriter for local merchant print shops in India.
-Generate marketing copy, SKU, product description, and terms for this custom merchandise flash campaign.
+Generate marketing copy, SKU, product description, and terms for this custom merchandise pre-order campaign.
 
 Campaign Title: {title}
 Product Category: {product_category}
@@ -79,7 +79,7 @@ Return ONLY valid JSON matching this schema:
   "sku": "<short uppercase alphanumeric SKU code, e.g. TSH-FEST-2026>",
   "description": "<detailed product description mentioning fabric, quality, and durability>",
   "marketing_copy": "<catchy, energetic 2-sentence offer pitch highlighting group pricing and exclusivity>",
-  "terms": "<numbered list of 3-4 clear terms regarding voucher deposit, sizing, and redemption>"
+  "terms": "<numbered list of 3-4 clear terms regarding the advance token, refund if the batch is not confirmed, sizing, and pickup>"
 }}
 """
     try:

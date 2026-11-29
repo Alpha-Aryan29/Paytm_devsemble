@@ -1,7 +1,12 @@
-from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status
+import base64
+import binascii
+from typing import List, Optional
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.ai.voice import transcribe_voice_note
+from app.auth import resolve_merchant_id
+from app.config import settings
 from app.database import get_db
 from app.models.entities import DemandSignal, Merchant, Opportunity as DBOpportunity
 from app.ai.discover import discover_opportunities
@@ -9,8 +14,16 @@ from app.engine.ranking import rank_and_validate_opportunities, InvalidEvidenceE
 from app.schemas.opportunity import (
     GenerateOpportunitiesRequest,
     GenerateOpportunitiesResponse,
+    ImportedSignal,
+    ImportResult,
+    ImportVoiceRequest,
+    ImportWhatsAppRequest,
     RankedOpportunity,
 )
+from app.demo_data import ROOT_DIR
+from app.services.whatsapp_import import parse_whatsapp_export
+
+DEMO_CHAT_PATH = ROOT_DIR / "data" / "demo_whatsapp_chat.txt"
 
 router = APIRouter(prefix="/api/opportunities", tags=["Opportunities"])
 
@@ -18,6 +31,7 @@ router = APIRouter(prefix="/api/opportunities", tags=["Opportunities"])
 @router.post("/generate", response_model=GenerateOpportunitiesResponse)
 def generate_opportunities(
     payload: GenerateOpportunitiesRequest,
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
     db: Session = Depends(get_db),
 ):
     """Generate, cluster, validate, and rank merchant growth opportunities from customer enquiries.
@@ -27,6 +41,7 @@ def generate_opportunities(
     Hard Rule #5: Multi-tenant merchant isolation.
     """
     # Verify merchant ownership and existence (Hard Rule #5)
+    resolve_merchant_id(x_merchant_id, payload.merchant_id)
     merchant = db.query(Merchant).filter(Merchant.id == payload.merchant_id).first()
     if not merchant:
         raise HTTPException(
@@ -115,10 +130,12 @@ def generate_opportunities(
 
 @router.get("")
 def list_opportunities(
-    merchant_id: int,
+    merchant_id: Optional[int] = None,
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
     db: Session = Depends(get_db),
 ):
     """List all saved opportunities for a merchant."""
+    merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     opps = (
         db.query(DBOpportunity)
         .filter(DBOpportunity.merchant_id == merchant_id)
@@ -145,20 +162,19 @@ def list_opportunities(
 
 @router.get("/signals")
 def get_demand_signals(
-    ids: str = None,
-    merchant_id: int = None,
+    ids: Optional[str] = None,
+    merchant_id: Optional[int] = None,
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
     db: Session = Depends(get_db),
 ):
-    """Retrieve demand signals for the evidence drawer."""
-    query = db.query(DemandSignal)
+    """Retrieve demand signals for the evidence drawer (own + shared synthetic pool only)."""
+    merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
+    query = db.query(DemandSignal).filter(
+        (DemandSignal.merchant_id == merchant_id) | (DemandSignal.merchant_id.is_(None))
+    )
     if ids:
         id_list = [int(i.strip()) for i in ids.split(",") if i.strip().isdigit()]
         query = query.filter(DemandSignal.id.in_(id_list))
-    elif merchant_id:
-        query = query.filter(
-            (DemandSignal.merchant_id == merchant_id)
-            | (DemandSignal.merchant_id.is_(None))
-        )
     signals = query.all()
 
     return [
@@ -175,3 +191,98 @@ def get_demand_signals(
         }
         for s in signals
     ]
+
+
+# ---------------------------------------------------------------------------
+# X-RAY inputs: WhatsApp chat export + voice notes -> demand signals
+# ---------------------------------------------------------------------------
+
+def _require_merchant(db: Session, header_id: Optional[int], claimed_id: int) -> Merchant:
+    resolve_merchant_id(header_id, claimed_id)
+    merchant = db.query(Merchant).filter(Merchant.id == claimed_id).first()
+    if not merchant:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Merchant not found.")
+    return merchant
+
+
+def _store_signals(db: Session, merchant: Merchant, texts: List[str], source: str):
+    """Insert each text as a RAW demand signal; skip exact repeats so re-imports are idempotent."""
+    existing = {
+        t for (t,) in db.query(DemandSignal.raw_text).filter(DemandSignal.merchant_id == merchant.id).all()
+    }
+    created, skipped, seen = [], 0, set()
+    for text in texts:
+        key = text.strip()
+        if not key or key in existing or key in seen:
+            skipped += 1
+            continue
+        seen.add(key)
+        sig = DemandSignal(merchant_id=merchant.id, source=source, raw_text=key, status="RAW")
+        db.add(sig)
+        created.append(sig)
+    db.commit()
+    return [ImportedSignal(id=s.id, source=s.source, raw_text=s.raw_text) for s in created], skipped
+
+
+@router.post("/import/whatsapp", response_model=ImportResult)
+def import_whatsapp_chat(
+    payload: ImportWhatsAppRequest,
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
+    db: Session = Depends(get_db),
+):
+    """Parse a WhatsApp chat export into demand signals (deterministic parser, no LLM).
+
+    The merchant's own messages are skipped; sender names are not stored.
+    """
+    if not settings.FEATURE_WHATSAPP_IMPORT:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="WhatsApp import is switched off.")
+    merchant = _require_merchant(db, x_merchant_id, payload.merchant_id)
+    if payload.use_demo:
+        raw = DEMO_CHAT_PATH.read_text(encoding="utf-8")
+    elif payload.text:
+        raw = payload.text
+    else:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Upload a chat export .txt file.")
+    messages = parse_whatsapp_export(raw)
+    if not messages:
+        raise HTTPException(
+            status_code=422,
+            detail="No chat messages found. Export the chat from WhatsApp (More > Export chat > Without media) and upload the .txt.",
+        )
+    own = merchant.name.strip().lower()
+    texts = [m.text for m in messages if (m.sender or "").strip().lower() != own]
+    created, skipped = _store_signals(db, merchant, texts, "whatsapp")
+    return ImportResult(source="whatsapp", messages_found=len(texts), created=created, skipped_duplicates=skipped)
+
+
+@router.post("/import/voice", response_model=ImportResult)
+def import_voice_note(
+    payload: ImportVoiceRequest,
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
+    db: Session = Depends(get_db),
+):
+    """Transcribe a voice note (Gemini when available, else the demo transcript) into demand signals."""
+    if not settings.FEATURE_VOICE:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Voice input is switched off.")
+    merchant = _require_merchant(db, x_merchant_id, payload.merchant_id)
+    audio = None
+    if payload.audio_base64 and not payload.use_demo:
+        try:
+            audio = base64.b64decode(payload.audio_base64.split(",", 1)[-1], validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Audio is not valid base64.")
+    try:
+        result = transcribe_voice_note(audio, payload.mime_type, use_demo=payload.use_demo)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(e))
+    created, skipped = _store_signals(db, merchant, result.requests, "voice")
+    return ImportResult(
+        source="voice",
+        messages_found=len(result.requests),
+        created=created,
+        skipped_duplicates=skipped,
+        transcript=result.transcript,
+        engine=result.engine,
+        used_fallback=result.used_fallback,
+        note=result.note,
+    )

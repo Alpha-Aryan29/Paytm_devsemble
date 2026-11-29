@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 # ---------------------------------------------------------------------------
@@ -59,6 +59,8 @@ class CampaignResponse(BaseModel):
     ends_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+    copy_hi: Optional[Dict[str, Optional[str]]] = None
+    copy_hi_source: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -77,6 +79,7 @@ class ReadinessResponse(BaseModel):
     merchant_budget_paise: int
     unit_contribution_paise: int
     projected_margin_paise: int
+    pending_units: int = 0
     gates: Dict[str, Any]
 
 
@@ -125,15 +128,79 @@ class PublicCampaignResponse(BaseModel):
     state: str
     ends_at: Optional[datetime] = None
     is_active: bool
+    merchant_name: Optional[str] = None
+    copy_hi: Optional[Dict[str, Optional[str]]] = None
+
+
+SIZES = ("S", "M", "L", "XL", "XXL")
+MAX_GROUP_ITEMS = 100
+
+
+class LineItem(BaseModel):
+    """One unit in a group order (e.g. a class rep ordering for classmates)."""
+    name: str = Field(min_length=1, max_length=80)
+    size: str
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Name is required for each row.")
+        return v
+
+    @field_validator("size")
+    @classmethod
+    def _valid_size(cls, v: str) -> str:
+        v = v.strip().upper()
+        if v not in SIZES:
+            raise ValueError(f"Size must be one of {', '.join(SIZES)}.")
+        return v
 
 
 class CreateReservationRequest(BaseModel):
-    customer_name: str
-    customer_phone: str
+    customer_name: str = Field(min_length=1, max_length=120)
+    customer_phone: str = Field(min_length=1, max_length=20)
     customer_email: Optional[str] = None
-    units: int = Field(default=1, ge=1, le=10, description="Units to reserve")
-    idempotency_key: str = Field(description="Unique client idempotency token")
+    units: int = Field(default=1, ge=1, le=10, description="Units to reserve (single order)")
+    size: Optional[str] = Field(default=None, description="Size for a single order (S..XXL)")
+    items: Optional[List[LineItem]] = Field(
+        default=None,
+        max_length=MAX_GROUP_ITEMS,
+        description="Group order: one row per unit. When present, units = len(items).",
+    )
+    idempotency_key: str = Field(min_length=1, max_length=255, description="Unique client idempotency token")
     consent: bool = Field(description="Customer consent confirmation")
+
+    @field_validator("size")
+    @classmethod
+    def _valid_size(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
+        v = v.strip().upper()
+        if v not in SIZES:
+            raise ValueError(f"Size must be one of {', '.join(SIZES)}.")
+        return v
+
+    @property
+    def is_group(self) -> bool:
+        return bool(self.items)
+
+    @property
+    def total_units(self) -> int:
+        return len(self.items) if self.items else self.units
+
+    def size_breakdown(self) -> Optional[Dict[str, int]]:
+        if self.items:
+            counts: Dict[str, int] = {}
+            for it in self.items:
+                counts[it.size] = counts.get(it.size, 0) + 1
+            return {s: counts[s] for s in SIZES if s in counts}
+        return {self.size: self.units} if self.size else None
+
+
+class PayReservationRequest(BaseModel):
+    event_id: str = Field(min_length=1, max_length=255, description="Client-generated unique payment event id")
 
 
 class PublicReservationResponse(BaseModel):
@@ -147,3 +214,62 @@ class PublicReservationResponse(BaseModel):
     consent_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
     message: str
+    sizes: Optional[Dict[str, int]] = None
+    is_paid: bool = False
+    # Demo-only UPI intent for the mock QR. Never a real payee.
+    upi_uri: Optional[str] = None
+    payment_mode: str = "MOCK"
+
+
+class ProductionTaskOut(BaseModel):
+    task_type: str
+    label: str
+    start_date: str
+    end_date: str
+    units: int
+    batch_number: Optional[int] = None
+    details: str = ""
+
+
+class SupplierOrderOut(BaseModel):
+    item_name: str
+    total_units: int
+    sizes: Dict[str, int]
+    unsized_units: int
+    needed_by: str
+    message: str
+    message_source: str          # "template" | "ai"
+    whatsapp_url: str
+
+
+class ProductionPlanResponse(BaseModel):
+    campaign_id: int
+    state: str
+    paid_units: int
+    capacity_per_day: int
+    total_batches: int
+    start_date: str
+    end_date: str
+    tasks: List[ProductionTaskOut]
+    total_material_cost_paise: int
+    supplier: Optional[SupplierOrderOut] = None
+    report: Dict[str, int]
+
+
+class ShareMessage(BaseModel):
+    lang: str
+    text: str
+    whatsapp_url: str
+
+
+class ShareKitResponse(BaseModel):
+    campaign_id: int
+    storefront_url: str
+    messages: List[ShareMessage]
+    title: str
+    item_name: str
+    merchant_name: str
+    price_paise: int
+    token_paise: int
+    spots_left: int
+    ends_at: Optional[datetime] = None

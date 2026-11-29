@@ -5,9 +5,26 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app.auth import resolve_merchant_id
 from app.database import get_db
 from app.models.entities import Campaign, LaunchPlan, Merchant, Opportunity, Reservation
+from urllib.parse import quote
+
 from app.ai.copy import generate_campaign_copy
+from app.ai.supplier_copy import polish_supplier_message
+from app.ai.translate import translate_campaign_copy
+from app.config import settings
+from app.engine.economics import contribution_report
+from app.services.share_kit import share_messages, storefront_url, valid_origin
+from app.services.share_kit import whatsapp_url as share_whatsapp_url
+from app.engine.production_plan import (
+    blanks_needed_by,
+    build_supplier_order,
+    generate_production_plan,
+    paid_units,
+    required_tokens,
+    supplier_message,
+)
 from app.engine.readiness import (
     CampaignState,
     evaluate_readiness,
@@ -20,10 +37,18 @@ from app.schemas.campaign import (
     CreateCampaignRequest,
     LaunchCampaignResponse,
     LaunchPlanResponse,
+    ProductionPlanResponse,
+    ProductionTaskOut,
     ReadinessResponse,
+    ShareKitResponse,
+    ShareMessage,
+    SupplierOrderOut,
 )
 
 router = APIRouter(prefix="/api/campaigns", tags=["Merchant Campaigns"])
+
+# States from which POST /publish is allowed (already-live states are an idempotent no-op).
+PUBLISHABLE_STATES = ("DRAFT", "PAUSED", "VALIDATING", "READY", "APPROVED")
 
 
 def _slugify(text: str) -> str:
@@ -34,10 +59,10 @@ def _slugify(text: str) -> str:
 def _verify_merchant_ownership(
     db: Session,
     campaign: Campaign,
-    merchant_id: Optional[int],
+    merchant_id: int,
 ) -> None:
     """Hard Rule #5: Every merchant endpoint must enforce ownership (merchant A cannot access merchant B)."""
-    if merchant_id is not None and campaign.merchant_id != merchant_id:
+    if campaign.merchant_id != merchant_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Forbidden: You do not own campaign {campaign.id}.",
@@ -55,12 +80,7 @@ def create_campaign_draft(
     Hard Rule #1: All money stored/computed as integer paise.
     Hard Rule #5: Merchant ownership strictly enforced.
     """
-    effective_merchant_id = x_merchant_id or payload.merchant_id
-    if payload.merchant_id != effective_merchant_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden: Merchant ID mismatch.",
-        )
+    resolve_merchant_id(x_merchant_id, payload.merchant_id)
 
     merchant = db.query(Merchant).filter(Merchant.id == payload.merchant_id).first()
     if not merchant:
@@ -153,9 +173,7 @@ def list_campaigns(
     db: Session = Depends(get_db),
 ):
     """List all campaigns belonging to the merchant."""
-    eff_merchant_id = x_merchant_id or merchant_id
-    if not eff_merchant_id:
-        return db.query(Campaign).all()
+    eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     return db.query(Campaign).filter(Campaign.merchant_id == eff_merchant_id).all()
 
 
@@ -170,7 +188,7 @@ def get_campaign(
     campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
     if not campaign:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
-    eff_merchant_id = x_merchant_id or merchant_id
+    eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     _verify_merchant_ownership(db, campaign, eff_merchant_id)
     return campaign
 
@@ -190,7 +208,7 @@ def update_campaign_parameters(
     campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
     if not campaign:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
-    eff_merchant_id = x_merchant_id or merchant_id
+    eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     _verify_merchant_ownership(db, campaign, eff_merchant_id)
 
     from app.engine.readiness import edit_campaign_parameters
@@ -221,7 +239,7 @@ def list_campaign_reservations(
     campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
     if not campaign:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
-    eff_merchant_id = x_merchant_id or merchant_id
+    eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     _verify_merchant_ownership(db, campaign, eff_merchant_id)
 
     reservations = (
@@ -242,6 +260,9 @@ def list_campaign_reservations(
             "idempotency_key": r.idempotency_key,
             "voucher_code": r.voucher_code,
             "status": r.status,
+            "sizes": r.sizes,
+            "line_items": r.line_items,
+            "paid_at": r.paid_at,
             "consent_at": r.consent_at,
             "created_at": r.created_at,
         }
@@ -265,7 +286,7 @@ def get_campaign_readiness(
     if not campaign:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
 
-    eff_merchant_id = x_merchant_id or merchant_id
+    eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     _verify_merchant_ownership(db, campaign, eff_merchant_id)
 
     merchant = db.query(Merchant).filter(Merchant.id == campaign.merchant_id).first()
@@ -295,11 +316,13 @@ def get_campaign_readiness(
         merchant_budget_paise=report.merchant_budget_paise,
         unit_contribution_paise=report.unit_contribution_paise,
         projected_margin_paise=report.projected_margin_paise,
+        pending_units=report.pending_units,
         gates={
             name: {
                 "passed": g.passed,
                 "reason": g.reason,
                 "details": g.details,
+                "fix": g.fix,
             }
             for name, g in report.gates.items()
         },
@@ -313,27 +336,51 @@ def publish_campaign(
     x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
     db: Session = Depends(get_db),
 ):
-    """Publish campaign to storefront by transitioning DRAFT/VALIDATING to READY.
+    """Publish a campaign to the public storefront so it can collect paid reservations.
 
+    Publishing is demand *validation*: it makes the storefront live (DRAFT/PAUSED -> VALIDATING)
+    without requiring demand yet. If every launch gate already passes, it moves on to READY.
+    The launch gate itself is still enforced separately by POST /launch.
+
+    Hard Rule #2: gate logic stays in engine/readiness.py.
     Hard Rule #5: Merchant ownership enforced.
     """
     campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
     if not campaign:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
 
-    eff_merchant_id = x_merchant_id or merchant_id
+    eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     _verify_merchant_ownership(db, campaign, eff_merchant_id)
 
     merchant = db.query(Merchant).filter(Merchant.id == campaign.merchant_id).first()
     reservations = db.query(Reservation).filter(Reservation.campaign_id == campaign.id).all()
 
-    # If current state is DRAFT, transition to VALIDATING first
-    if campaign.state == CampaignState.DRAFT.value:
-        transition_campaign(campaign, CampaignState.VALIDATING, reservations, merchant)
+    if campaign.state not in PUBLISHABLE_STATES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Campaign in state {campaign.state} cannot be published.",
+        )
 
-    # Transition to READY with gate validation
+    # Never put a loss-making offer in front of customers.
+    report = evaluate_readiness(campaign, reservations, merchant)
+    if not report.gates["positive_margin"].passed:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot publish: price must be higher than variable cost.",
+        )
+
+    # Translate the approved copy to Hindi once, at publish. Never blocks publishing.
+    if settings.FEATURE_HINDI and not campaign.copy_hi:
+        try:
+            _store_hindi_copy(campaign, merchant)
+        except Exception:  # pragma: no cover - translation must never stop a publish
+            pass
+
     try:
-        transition_campaign(campaign, CampaignState.READY, reservations, merchant)
+        if campaign.state in (CampaignState.DRAFT.value, CampaignState.PAUSED.value):
+            transition_campaign(campaign, CampaignState.VALIDATING, reservations, merchant)
+        if campaign.state == CampaignState.VALIDATING.value and report.is_ready:
+            transition_campaign(campaign, CampaignState.READY, reservations, merchant)
         db.commit()
         db.refresh(campaign)
     except InvalidStateTransitionError as e:
@@ -360,7 +407,7 @@ def launch_campaign(
     if not campaign:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
 
-    eff_merchant_id = x_merchant_id or merchant_id
+    eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     _verify_merchant_ownership(db, campaign, eff_merchant_id)
 
     merchant = db.query(Merchant).filter(Merchant.id == campaign.merchant_id).first()
@@ -378,9 +425,11 @@ def launch_campaign(
 
     # Begin transaction
     try:
-        # If in DRAFT or VALIDATING, ensure valid transition path to READY
-        if campaign.state in (CampaignState.DRAFT.value, CampaignState.VALIDATING.value):
+        # Walk the legal path to READY: DRAFT -> VALIDATING -> READY.
+        # (VALIDATING -> VALIDATING is illegal, which broke launching a published campaign.)
+        if campaign.state == CampaignState.DRAFT.value:
             transition_campaign(campaign, CampaignState.VALIDATING, reservations, merchant)
+        if campaign.state == CampaignState.VALIDATING.value:
             transition_campaign(campaign, CampaignState.READY, reservations, merchant)
 
         # Transition to APPROVED (locks campaign.approved_version)
@@ -399,7 +448,7 @@ def launch_campaign(
                 projected_margin_paise=report.projected_margin_paise,
                 max_loss_paise=campaign.fixed_cost_paise,
                 unit_cost_paise_snapshot=campaign.cost_price_paise,
-                capacity_snapshot=merchant.capacity_per_day * campaign.production_days,
+                capacity_snapshot=merchant.capacity_per_day,  # per-day capacity (production plan batches by day)
                 is_approved=True,
                 approved_at=now,
                 channel_plan={"storefront": True, "whatsapp_broadcast": True},
@@ -412,7 +461,7 @@ def launch_campaign(
             launch_plan.projected_margin_paise = report.projected_margin_paise
             launch_plan.max_loss_paise = campaign.fixed_cost_paise
             launch_plan.unit_cost_paise_snapshot = campaign.cost_price_paise
-            launch_plan.capacity_snapshot = merchant.capacity_per_day * campaign.production_days
+            launch_plan.capacity_snapshot = merchant.capacity_per_day
             launch_plan.is_approved = True
             launch_plan.approved_at = now
 
@@ -449,7 +498,7 @@ def cancel_reservation(
     if not campaign:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
 
-    eff_merchant_id = x_merchant_id or merchant_id
+    eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     _verify_merchant_ownership(db, campaign, eff_merchant_id)
 
     reservation = (
@@ -492,3 +541,151 @@ def cancel_reservation(
         "reserved_units": campaign.reserved_units,
         "spots_left": campaign.max_units - campaign.reserved_units,
     }
+
+
+@router.get("/{campaign_id}/production-plan", response_model=ProductionPlanResponse)
+def get_production_plan(
+    campaign_id: int,
+    merchant_id: Optional[int] = Query(None),
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
+    db: Session = Depends(get_db),
+):
+    """After launch: production schedule, supplier blank-stock order and contribution report.
+
+    Everything is computed from PAID reservations in engine/ (Hard Rule #2).
+    """
+    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
+    if not campaign:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
+    _verify_merchant_ownership(db, campaign, resolve_merchant_id(x_merchant_id, merchant_id))
+
+    launch_plan = db.query(LaunchPlan).filter(LaunchPlan.campaign_id == campaign.id).first()
+    if campaign.state not in ("APPROVED", "IN_PRODUCTION", "FULFILLED") or not launch_plan or not launch_plan.is_approved:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Launch the campaign first to get the production plan.")
+
+    merchant = db.query(Merchant).filter(Merchant.id == campaign.merchant_id).first()
+    reservations = db.query(Reservation).filter(Reservation.campaign_id == campaign.id).all()
+    units = paid_units(reservations)
+    if units <= 0:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="No paid reservations yet.")
+
+    start = (launch_plan.approved_at or datetime.now(timezone.utc)).date()
+    plan = generate_production_plan(campaign, launch_plan, merchant, start_date=start, total_units=units)
+
+    supplier = None
+    if settings.FEATURE_SUPPLIER_MESSAGE:
+        order = build_supplier_order(reservations, campaign.item_name, blanks_needed_by(plan))
+        template = supplier_message(order, merchant.name)
+        text, source = polish_supplier_message(template, required_tokens(order))
+        supplier = SupplierOrderOut(
+            item_name=order.item_name,
+            total_units=order.total_units,
+            sizes=order.sizes,
+            unsized_units=order.unsized_units,
+            needed_by=order.needed_by.isoformat(),
+            message=text,
+            message_source=source,
+            whatsapp_url=f"https://wa.me/?text={quote(text)}",
+        )
+
+    tokens = sum(r.deposit_paid_paise for r in reservations if r.status in ("CONFIRMED", "REDEEMED"))
+    report = contribution_report(
+        units, campaign.target_price_paise, campaign.cost_price_paise, campaign.fixed_cost_paise, tokens
+    )
+    return ProductionPlanResponse(
+        campaign_id=campaign.id,
+        state=campaign.state,
+        paid_units=units,
+        capacity_per_day=plan.capacity_per_day,
+        total_batches=plan.total_batches,
+        start_date=plan.start_date.isoformat(),
+        end_date=plan.end_date.isoformat(),
+        tasks=[
+            ProductionTaskOut(
+                task_type=t.task_type, label=t.label, start_date=t.start_date.isoformat(),
+                end_date=t.end_date.isoformat(), units=t.units, batch_number=t.batch_number, details=t.details,
+            )
+            for t in plan.tasks
+        ],
+        total_material_cost_paise=plan.total_material_cost_paise,
+        supplier=supplier,
+        report=report,
+    )
+
+
+@router.get("/{campaign_id}/share-kit", response_model=ShareKitResponse)
+def get_share_kit(
+    campaign_id: int,
+    origin: str = Query(..., description="Public base URL of the storefront, e.g. http://192.168.1.5:5173"),
+    merchant_id: Optional[int] = Query(None),
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
+    db: Session = Depends(get_db),
+):
+    """WhatsApp share kit for a live campaign: EN + HI messages with the storefront link and deadline."""
+    if not settings.FEATURE_SHARE_KIT:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Share kit is switched off.")
+    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
+    if not campaign:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
+    _verify_merchant_ownership(db, campaign, resolve_merchant_id(x_merchant_id, merchant_id))
+    if campaign.state not in ("VALIDATING", "READY", "APPROVED"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Publish the storefront first.")
+    if not valid_origin(origin):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="origin must look like http(s)://host[:port]")
+
+    merchant = db.query(Merchant).filter(Merchant.id == campaign.merchant_id).first()
+    url = storefront_url(origin, campaign.slug)
+    spots_left = max(0, campaign.max_units - campaign.reserved_units)
+    texts = share_messages(
+        title=campaign.title, item_name=campaign.item_name, merchant_name=merchant.name,
+        price_paise=campaign.target_price_paise, token_paise=campaign.voucher_deposit_paise,
+        spots_left=spots_left, ends_at=campaign.ends_at, url=url,
+    )
+    return ShareKitResponse(
+        campaign_id=campaign.id,
+        storefront_url=url,
+        messages=[ShareMessage(lang=k, text=v, whatsapp_url=share_whatsapp_url(v)) for k, v in texts.items()],
+        title=campaign.title,
+        item_name=campaign.item_name,
+        merchant_name=merchant.name,
+        price_paise=campaign.target_price_paise,
+        token_paise=campaign.voucher_deposit_paise,
+        spots_left=spots_left,
+        ends_at=campaign.ends_at,
+    )
+
+
+def _store_hindi_copy(campaign: Campaign, merchant: Merchant) -> None:
+    source = {
+        "title": campaign.title,
+        "item_name": campaign.item_name,
+        "description": campaign.description,
+        "marketing_copy": campaign.marketing_copy,
+        "terms": campaign.terms,
+    }
+    copy_hi, origin = translate_campaign_copy(
+        source, campaign.target_price_paise, campaign.voucher_deposit_paise, merchant.name
+    )
+    campaign.copy_hi = copy_hi
+    campaign.copy_hi_source = origin
+
+
+@router.post("/{campaign_id}/translate", response_model=CampaignResponse)
+def translate_campaign(
+    campaign_id: int,
+    merchant_id: Optional[int] = Query(None),
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
+    db: Session = Depends(get_db),
+):
+    """(Re)generate and store the Hindi storefront copy. Gemini if available, else templates."""
+    if not settings.FEATURE_HINDI:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Hindi storefront is switched off.")
+    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
+    if not campaign:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
+    _verify_merchant_ownership(db, campaign, resolve_merchant_id(x_merchant_id, merchant_id))
+    merchant = db.query(Merchant).filter(Merchant.id == campaign.merchant_id).first()
+    _store_hindi_copy(campaign, merchant)
+    db.commit()
+    db.refresh(campaign)
+    return campaign

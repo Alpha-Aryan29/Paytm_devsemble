@@ -15,7 +15,7 @@ import math
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from enum import Enum
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 
 class TaskType(str, Enum):
@@ -64,6 +64,7 @@ def generate_production_plan(
     launch_plan: Any,
     merchant: Any,
     start_date: Optional[date] = None,
+    total_units: Optional[int] = None,
 ) -> ProductionPlan:
     """Generate a deterministic production task schedule from an approved launch snapshot.
 
@@ -86,7 +87,9 @@ def generate_production_plan(
 
     # Extract parameters
     campaign_id = _get_val(campaign, "id", 0)
-    total_units = _get_val(campaign, "reserved_units", 0)
+    # Callers should pass the PAID unit count; campaign.reserved_units also includes unpaid holds.
+    if total_units is None:
+        total_units = _get_val(campaign, "reserved_units", 0)
     if total_units <= 0:
         raise ValueError("Cannot generate production plan: no reserved units.")
 
@@ -190,3 +193,80 @@ def generate_production_plan(
         unit_cost_paise_snapshot=unit_cost_paise,
         total_material_cost_paise=total_material_cost_paise,
     )
+
+
+# ---------------------------------------------------------------------------
+# Supplier blank-stock order (pure Python; the LLM may only polish wording)
+# ---------------------------------------------------------------------------
+
+SIZE_ORDER = ("S", "M", "L", "XL", "XXL")
+PAID_STATUSES = ("CONFIRMED", "REDEEMED")
+
+
+@dataclass
+class SupplierOrder:
+    item_name: str
+    total_units: int
+    sizes: Dict[str, int]        # ordered S..XXL, only sizes with demand
+    unsized_units: int           # paid units with no size recorded (merchant confirms with customer)
+    needed_by: date
+
+    def size_line(self) -> str:
+        parts = [f"{s} {n}" for s, n in self.sizes.items()]
+        if self.unsized_units:
+            parts.append(f"size TBC {self.unsized_units}")
+        return ", ".join(parts)
+
+
+def paid_units(reservations: List[Any]) -> int:
+    return sum(_get_val(r, "units_reserved", 0) for r in reservations if _get_val(r, "status") in PAID_STATUSES)
+
+
+def build_supplier_order(reservations: List[Any], item_name: str, needed_by: date) -> SupplierOrder:
+    """Sum size breakdowns of PAID reservations only. Unpaid holds never reach the supplier."""
+    counts: Dict[str, int] = {}
+    unsized = 0
+    total = 0
+    for r in reservations:
+        if _get_val(r, "status") not in PAID_STATUSES:
+            continue
+        units = _get_val(r, "units_reserved", 0) or 0
+        total += units
+        sizes = _get_val(r, "sizes") or {}
+        sized = 0
+        for size, n in sizes.items():
+            if size in SIZE_ORDER and isinstance(n, int) and n > 0:
+                counts[size] = counts.get(size, 0) + n
+                sized += n
+        unsized += max(0, units - sized)
+    if total <= 0:
+        raise ValueError("No paid reservations to order stock for.")
+    ordered = {s: counts[s] for s in SIZE_ORDER if counts.get(s)}
+    return SupplierOrder(item_name=item_name, total_units=total, sizes=ordered, unsized_units=unsized, needed_by=needed_by)
+
+
+def blanks_needed_by(plan: ProductionPlan) -> date:
+    """Blanks must arrive before the first print batch."""
+    for t in plan.tasks:
+        if t.task_type == TaskType.PRINT_BATCH.value:
+            return t.start_date
+    return plan.start_date
+
+
+def supplier_message(order: SupplierOrder, merchant_name: str) -> str:
+    """Deterministic supplier WhatsApp message. Every number here comes from build_supplier_order."""
+    when = order.needed_by.strftime("%a %d %b %Y")
+    return (
+        f"Namaste! New order from {merchant_name}.\n"
+        f"{order.total_units} blank {order.item_name}: {order.size_line()}.\n"
+        f"Needed by {when}. Please confirm stock and rate."
+    )
+
+
+def required_tokens(order: SupplierOrder) -> List[str]:
+    """Substrings any polished message must keep verbatim (used to validate LLM wording)."""
+    tokens = [str(order.total_units), order.needed_by.strftime("%d %b")]
+    tokens += [f"{s} {n}" for s, n in order.sizes.items()]
+    if order.unsized_units:
+        tokens.append(f"size TBC {order.unsized_units}")
+    return tokens

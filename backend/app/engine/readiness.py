@@ -42,6 +42,14 @@ class GateResult:
     passed: bool
     reason: str
     details: Dict[str, Any] = field(default_factory=dict)
+    fix: Optional[str] = None  # Deterministic, human-readable suggestion when the gate fails
+
+
+def format_rupees(paise: int) -> str:
+    """Integer paise -> '₹1,234' (or '₹1,234.50'). Display only; never used for math."""
+    sign = "-" if paise < 0 else ""
+    rupees, rem = divmod(abs(int(paise)), 100)
+    return f"{sign}₹{rupees:,}" + (f".{rem:02d}" if rem else "")
 
 
 @dataclass
@@ -57,6 +65,7 @@ class ReadinessReport:
     merchant_budget_paise: int
     unit_contribution_paise: int
     projected_margin_paise: int
+    pending_units: int = 0  # reserved but advance token not yet paid; never counted as demand
 
 
 def _get_val(obj: Any, key: str, default: Any = None) -> Any:
@@ -93,11 +102,15 @@ def evaluate_readiness(
     total_capacity = merchant_capacity_per_day * production_days
 
     # Calculate confirmed reservation units
+    # Only PAID reservations (CONFIRMED/REDEEMED) count as demand; unpaid holds are reported separately.
     confirmed_units = 0
+    pending_units = 0
     for r in reservations:
         status = _get_val(r, "status", "CONFIRMED")
         if status in ("CONFIRMED", "REDEEMED"):
             confirmed_units += _get_val(r, "units_reserved", 1)
+        elif status == "PENDING_PAYMENT":
+            pending_units += _get_val(r, "units_reserved", 1)
 
     gates: Dict[str, GateResult] = {}
 
@@ -214,6 +227,20 @@ def evaluate_readiness(
         },
     )
 
+    _attach_fixes(
+        gates,
+        price_paise=price_paise,
+        cost_paise=cost_paise,
+        fixed_cost_paise=fixed_cost_paise,
+        confirmed_units=confirmed_units,
+        target_units=target_units,
+        required_cash_paise=required_cash_paise,
+        merchant_budget=merchant_budget,
+        capacity_per_day=merchant_capacity_per_day,
+        production_days=production_days,
+        total_capacity=total_capacity,
+    )
+
     # Summary
     is_ready = all(g.passed for g in gates.values())
     passed_count = sum(1 for g in gates.values() if g.passed)
@@ -233,7 +260,72 @@ def evaluate_readiness(
         merchant_budget_paise=merchant_budget,
         unit_contribution_paise=unit_contrib,
         projected_margin_paise=projected_margin,
+        pending_units=pending_units,
     )
+
+
+def _attach_fixes(
+    gates: Dict[str, GateResult],
+    *,
+    price_paise: Optional[int],
+    cost_paise: Optional[int],
+    fixed_cost_paise: int,
+    confirmed_units: int,
+    target_units: int,
+    required_cash_paise: int,
+    merchant_budget: int,
+    capacity_per_day: int,
+    production_days: int,
+    total_capacity: int,
+) -> None:
+    """Add a concrete, deterministic fix suggestion (and suggested values) to each failed gate."""
+    g = gates["positive_margin"]
+    if not g.passed and price_paise is not None and cost_paise is not None:
+        g.fix = (
+            f"Price {format_rupees(price_paise)} does not cover the variable cost "
+            f"{format_rupees(cost_paise)}. Raise the price above {format_rupees(cost_paise)} "
+            f"or find a cheaper supplier."
+        )
+
+    g = gates["demand"]
+    if not g.passed:
+        missing = target_units - confirmed_units
+        g.details["missing_units"] = missing
+        g.fix = (
+            f"{confirmed_units} paid of {target_units} needed (break-even + 20% buffer). "
+            f"Get {missing} more reservation(s): share the storefront link on WhatsApp, "
+            f"or lower fixed costs to reduce the break-even."
+        )
+
+    g = gates["cash"]
+    if not g.passed:
+        shortfall = required_cash_paise - merchant_budget
+        g.details["shortfall_paise"] = shortfall
+        fix = f"Needs {format_rupees(required_cash_paise)} but budget is {format_rupees(merchant_budget)} (short by {format_rupees(shortfall)})."
+        if cost_paise and merchant_budget > fixed_cost_paise:
+            affordable = (merchant_budget - fixed_cost_paise) // cost_paise
+            g.details["suggested_max_units"] = affordable
+            fix += f" Cap reservations at {affordable} units or collect a larger advance token."
+        else:
+            fix += " Lower the fixed cost or collect a larger advance token."
+        g.fix = fix
+
+    g = gates["costs_verified"]
+    if not g.passed:
+        g.fix = "Check the price, variable cost and fixed cost in Studio, then tick 'Costs verified'."
+
+    g = gates["capacity"]
+    if not g.passed and capacity_per_day > 0:
+        overflow = confirmed_units - total_capacity
+        extra_days = (overflow + capacity_per_day - 1) // capacity_per_day  # ceil, integers only
+        g.details["suggested_production_days"] = production_days + extra_days
+        g.details["suggested_max_units"] = total_capacity
+        g.details["overflow_units"] = overflow
+        g.fix = (
+            f"{confirmed_units} reserved but capacity is {total_capacity} by the deadline. "
+            f"Extend the deadline by {extra_days} day(s), or cap reservations at {total_capacity} "
+            f"and refund the extra {overflow}."
+        )
 
 
 # ---------------------------------------------------------------------------

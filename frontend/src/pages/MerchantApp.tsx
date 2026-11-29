@@ -1,14 +1,14 @@
-import React, { useEffect, useState, useCallback } from 'react'
-import { Link } from 'react-router-dom'
-
-interface Merchant {
-  id: number
-  name: string
-  email: string
-  capabilities: string[]
-  capacity_per_day: number
-  budget_paise: number
-}
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import GateChecklist from '../components/GateChecklist'
+import ProductionPanel from '../components/ProductionPanel'
+import ShareKit, { PUBLIC_BASE_URL } from '../components/ShareKit'
+import { SoundboxControls, SoundboxToasts, useSoundbox } from '../components/Soundbox'
+import { sizeSummary } from '../lib/sizes'
+import WhatIfStudio from '../components/WhatIfStudio'
+import XrayInputs, { ImportResult } from '../components/XrayInputs'
+import { api, AppConfig, DEFAULT_CONFIG, feature } from '../lib/api'
+import { usePolling } from '../lib/usePolling'
+import type { Campaign, CampaignPatch, Merchant, ReadinessData, Reservation } from '../lib/types'
 
 interface ScoreBreakdown {
   demand: number
@@ -45,145 +45,75 @@ interface DemandSignal {
   created_at: string
 }
 
-interface Campaign {
-  id: number
-  merchant_id: number
-  title: string
-  slug: string
-  item_name: string
-  version: number
-  state: string
-  base_price_paise: number
-  target_price_paise: number
-  cost_price_paise: number
-  fixed_cost_paise: number
-  voucher_deposit_paise: number
-  min_units: number
-  max_units: number
-  reserved_units: number
-  production_days: number
-  costs_verified: boolean
-  approved_version?: number
-  marketing_copy?: string
-  terms?: string
-}
+const POLL_MS = 3000
 
-interface GateResult {
-  passed: boolean
-  reason: string
-  details: Record<string, any>
+function EmptyCampaign() {
+  return (
+    <div className="bg-white p-8 rounded-2xl border border-slate-200 text-sm text-slate-500 text-center">
+      No campaign yet. Go to <strong>Opportunities</strong> and turn one into a campaign.
+    </div>
+  )
 }
-
-interface ReadinessData {
-  campaign_id: number
-  state: string
-  version: number
-  is_ready: boolean
-  readiness_score: number
-  break_even_units: number
-  buffered_target_units: number
-  confirmed_units: number
-  capacity_units: number
-  required_cash_paise: number
-  merchant_budget_paise: number
-  unit_contribution_paise: number
-  projected_margin_paise: number
-  gates: Record<string, GateResult>
-}
-
-interface StressRow {
-  units: number
-  revenue_paise: number
-  variable_cost_paise: number
-  fixed_cost_paise: number
-  total_cost_paise: number
-  net_contribution_paise: number
-  is_profitable: boolean
-}
-
-interface Reservation {
-  id: number
-  customer_name: string
-  customer_phone: string
-  customer_email?: string
-  units_reserved: number
-  deposit_paid_paise: number
-  idempotency_key: string
-  voucher_code: string
-  status: string
-  consent_at?: string
-  created_at?: string
-}
-
-const API_BASE = 'http://localhost:8000'
 
 export default function MerchantApp() {
   // Auth state
   const [merchant, setMerchant] = useState<Merchant | null>(() => {
-    const saved = localStorage.getItem('mitra_merchant')
-    return saved ? JSON.parse(saved) : null
+    try {
+      const saved = localStorage.getItem('mitra_merchant')
+      return saved ? JSON.parse(saved) : null
+    } catch {
+      return null
+    }
   })
   const [email, setEmail] = useState('sharma@printstudio.com')
   const [password, setPassword] = useState('sharma123')
   const [loginError, setLoginError] = useState<string | null>(null)
+  const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG)
 
-  // Navigation tab
   const [activeTab, setActiveTab] = useState<'opportunities' | 'studio' | 'readiness' | 'reservations'>('opportunities')
 
-  // Opportunities state
+  // Opportunities
   const [opportunities, setOpportunities] = useState<Opportunity[]>([])
   const [loadingOpps, setLoadingOpps] = useState(false)
+  const [signalStats, setSignalStats] = useState<{ total: number; noise: number } | null>(null)
   const [selectedOpp, setSelectedOpp] = useState<Opportunity | null>(null)
   const [evidenceSignals, setEvidenceSignals] = useState<DemandSignal[]>([])
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [loadingEvidence, setLoadingEvidence] = useState(false)
+  // Signals imported this session (id -> source), highlighted as new evidence
+  const [newEvidence, setNewEvidence] = useState<Map<number, string>>(new Map())
 
-  // Campaigns state
+  // Campaigns + live data
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
-  const [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(null)
-
-  // Launch Studio parameters
-  const [targetPriceRs, setTargetPriceRs] = useState(399)
-  const [costPriceRs, setCostPriceRs] = useState(180)
-  const [fixedCostRs, setFixedCostRs] = useState(5000)
-  const [maxCapacity, setMaxCapacity] = useState(50)
-  const [bufferPct, setBufferPct] = useState(20)
-  const [costsVerified, setCostsVerified] = useState(true)
-
-  // Live simulation state
-  const [simData, setSimData] = useState<{
-    contribution_paise: number
-    break_even_units: number
-    buffered_target_units: number
-    stress_table: StressRow[]
-  } | null>(null)
-  const [simulating, setSimulating] = useState(false)
-
-  // Readiness state
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const selectedCampaign = campaigns.find((c) => c.id === selectedId) || null
   const [readiness, setReadiness] = useState<ReadinessData | null>(null)
-  const [launchMessage, setLaunchMessage] = useState<string | null>(null)
-  const [launching, setLaunching] = useState(false)
-
-  // Reservations state
   const [reservations, setReservations] = useState<Reservation[]>([])
+  // Which campaign the current reservations list was fetched for (null while switching/loading)
+  const [reservationsFor, setReservationsFor] = useState<number | null>(null)
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
+  const [launchMessage, setLaunchMessage] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
 
-  // 1. Auth handlers
+  const mid = merchant?.id ?? null
+  const liveEnabled = feature(config, 'live_dashboard')
+
+  useEffect(() => {
+    api<AppConfig>('/api/config').then(setConfig).catch(() => {})
+  }, [])
+
+  // 1. Auth
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoginError(null)
     try {
-      const res = await fetch(`${API_BASE}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      })
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}))
-        throw new Error(err.detail || 'Login failed')
-      }
-      const data = await res.json()
+      const data = await api<{ merchant: Merchant }>('/api/auth/login', { body: { email, password } })
       setMerchant(data.merchant)
-      localStorage.setItem('mitra_merchant', JSON.stringify(data.merchant))
+      try {
+        localStorage.setItem('mitra_merchant', JSON.stringify(data.merchant))
+      } catch {
+        /* private mode: stay logged in for this tab only */
+      }
     } catch (err: any) {
       setLoginError(err.message || 'Login failed')
     }
@@ -191,274 +121,181 @@ export default function MerchantApp() {
 
   const handleLogout = () => {
     setMerchant(null)
-    localStorage.removeItem('mitra_merchant')
+    setCampaigns([])
+    setSelectedId(null)
+    try {
+      localStorage.removeItem('mitra_merchant')
+    } catch {
+      /* ignore */
+    }
   }
 
-  // 2. Fetch opportunities
+  // 2. Opportunities (X-RAY)
   const fetchOpportunities = useCallback(async () => {
-    if (!merchant) return
+    if (!mid) return
     setLoadingOpps(true)
     try {
-      const res = await fetch(`${API_BASE}/api/opportunities/generate`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Merchant-Id': String(merchant.id),
-        },
-        body: JSON.stringify({ merchant_id: merchant.id }),
+      const data = await api<{ opportunities: Opportunity[]; total_signals_evaluated: number; noise_signals_filtered: number }>('/api/opportunities/generate', {
+        body: { merchant_id: mid },
+        merchantId: mid,
       })
-      if (res.ok) {
-        const data = await res.json()
-        setOpportunities(data.opportunities || [])
-      }
+      setOpportunities(data.opportunities || [])
+      setSignalStats({ total: data.total_signals_evaluated, noise: data.noise_signals_filtered })
     } catch (e) {
-      console.error('Failed to generate opportunities', e)
+      console.warn('Failed to generate opportunities', e)
     } finally {
       setLoadingOpps(false)
     }
-  }, [merchant])
+  }, [mid])
 
-  // 3. Fetch campaigns
+  // 3. Campaigns. Keeps the current selection; picks the first campaign only if none is selected.
   const fetchCampaigns = useCallback(async () => {
-    if (!merchant) return
-    try {
-      const res = await fetch(`${API_BASE}/api/campaigns?merchant_id=${merchant.id}`, {
-        headers: { 'X-Merchant-Id': String(merchant.id) },
-      })
-      if (res.ok) {
-        const data: Campaign[] = await res.json()
-        setCampaigns(data)
-        if (data.length > 0 && !selectedCampaign) {
-          selectCampaign(data[0])
-        }
-      }
-    } catch (e) {
-      console.error('Failed to list campaigns', e)
-    }
-  }, [merchant, selectedCampaign])
+    if (!mid) return
+    const data = await api<Campaign[]>('/api/campaigns', { merchantId: mid })
+    setCampaigns(data)
+    setSelectedId((cur) => (cur && data.some((c) => c.id === cur) ? cur : data[0]?.id ?? null))
+  }, [mid])
 
-  const selectCampaign = (c: Campaign) => {
-    setSelectedCampaign(c)
-    setTargetPriceRs(Math.round(c.target_price_paise / 100))
-    setCostPriceRs(Math.round(c.cost_price_paise / 100))
-    setFixedCostRs(Math.round(c.fixed_cost_paise / 100))
-    setMaxCapacity(c.max_units)
-    setCostsVerified(c.costs_verified)
+  // 4. Live data for the selected campaign (readiness re-syncs state server-side).
+  const refreshLive = useCallback(async () => {
+    if (!mid || !selectedId) return
+    const [r, res] = await Promise.all([
+      api<ReadinessData>(`/api/campaigns/${selectedId}/readiness`, { merchantId: mid }),
+      api<Reservation[]>(`/api/campaigns/${selectedId}/reservations`, { merchantId: mid }),
+    ])
+    setReadiness(r)
+    setReservations(res)
+    setReservationsFor(selectedId)
+    await fetchCampaigns()
+    setLastUpdated(new Date())
+  }, [mid, selectedId, fetchCampaigns])
+
+  // Initial load: once per login (the old code re-ran X-RAY on every campaign selection).
+  useEffect(() => {
+    if (!mid) return
+    fetchOpportunities()
+    fetchCampaigns().catch((e) => console.warn('Failed to list campaigns', e))
+  }, [mid, fetchOpportunities, fetchCampaigns])
+
+  // Switching campaign: clear stale panels and load immediately.
+  const lastSelected = useRef<number | null>(null)
+  useEffect(() => {
+    if (selectedId === lastSelected.current) return
+    lastSelected.current = selectedId
+    setReadiness(null)
+    setReservations([])
+    setReservationsFor(null)
+    setLaunchMessage(null)
+    refreshLive().catch(() => {})
+  }, [selectedId, refreshLive])
+
+  // Live dashboard: poll every 3s (FEATURE_LIVE_DASHBOARD).
+  usePolling(refreshLive, POLL_MS, liveEnabled && !!mid && !!selectedId)
+
+  // Soundbox: announce newly paid reservations (FEATURE_SOUNDBOX)
+  const soundbox = useSoundbox(selectedCampaign, reservationsFor === selectedId ? reservations : null, feature(config, 'soundbox'))
+  const paidRes = reservations.filter((r) => r.status === 'CONFIRMED' || r.status === 'REDEEMED')
+  const unpaidRes = reservations.filter((r) => r.status === 'PENDING_PAYMENT')
+
+  const onImported = async (res: ImportResult) => {
+    setNewEvidence((prev) => {
+      const next = new Map(prev)
+      res.created.forEach((sig) => next.set(sig.id, sig.source))
+      return next
+    })
+    await fetchOpportunities()
   }
 
-  // 4. Live economics simulation
-  const runSimulation = useCallback(async () => {
-    if (targetPriceRs <= costPriceRs) return
-    setSimulating(true)
-    try {
-      const payload = {
-        price_paise: targetPriceRs * 100,
-        variable_cost_paise: costPriceRs * 100,
-        fixed_cost_paise: fixedCostRs * 100,
-        buffer_pct: bufferPct / 100.0,
-        units_list: [10, 18, 25, 35, 50, 60],
-      }
-      const res = await fetch(`${API_BASE}/api/economics/simulate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      if (res.ok) {
-        const data = await res.json()
-        setSimData(data)
-      }
-    } catch (e) {
-      console.error('Economics simulation failed', e)
-    } finally {
-      setSimulating(false)
-    }
-  }, [targetPriceRs, costPriceRs, fixedCostRs, bufferPct])
-
-  // 5. Fetch readiness
-  const fetchReadiness = useCallback(async (campaignId: number) => {
-    if (!merchant) return
-    try {
-      const res = await fetch(`${API_BASE}/api/campaigns/${campaignId}/readiness`, {
-        headers: { 'X-Merchant-Id': String(merchant.id) },
-      })
-      if (res.ok) {
-        const data: ReadinessData = await res.json()
-        setReadiness(data)
-      }
-    } catch (e) {
-      console.error('Readiness check failed', e)
-    }
-  }, [merchant])
-
-  // 6. Fetch reservations
-  const fetchReservations = useCallback(async (campaignId: number) => {
-    if (!merchant) return
-    try {
-      const res = await fetch(`${API_BASE}/api/campaigns/${campaignId}/reservations`, {
-        headers: { 'X-Merchant-Id': String(merchant.id) },
-      })
-      if (res.ok) {
-        const data = await res.json()
-        setReservations(data)
-      }
-    } catch (e) {
-      console.error('Failed to fetch reservations', e)
-    }
-  }, [merchant])
-
-  // Initial load when logged in
-  useEffect(() => {
-    if (merchant) {
-      fetchOpportunities()
-      fetchCampaigns()
-    }
-  }, [merchant, fetchOpportunities, fetchCampaigns])
-
-  // Re-run simulation when studio inputs change
-  useEffect(() => {
-    runSimulation()
-  }, [runSimulation])
-
-  // Fetch readiness and reservations when selected campaign changes
-  useEffect(() => {
-    if (selectedCampaign) {
-      fetchReadiness(selectedCampaign.id)
-      fetchReservations(selectedCampaign.id)
-    }
-  }, [selectedCampaign, fetchReadiness, fetchReservations])
-
-  // Open evidence drawer
+  // Evidence drawer
   const openEvidenceDrawer = async (opp: Opportunity) => {
     setSelectedOpp(opp)
     setDrawerOpen(true)
     setLoadingEvidence(true)
     try {
-      const idQuery = opp.evidence_signal_ids.join(',')
-      const res = await fetch(`${API_BASE}/api/opportunities/signals?ids=${idQuery}`)
-      if (res.ok) {
-        const data = await res.json()
-        setEvidenceSignals(data)
-      }
+      const data = await api<DemandSignal[]>(`/api/opportunities/signals?ids=${opp.evidence_signal_ids.join(',')}`, {
+        merchantId: mid,
+      })
+      setEvidenceSignals(data)
     } catch (e) {
-      console.error('Failed to load evidence', e)
+      console.warn('Failed to load evidence', e)
     } finally {
       setLoadingEvidence(false)
     }
   }
 
-  // Create campaign draft from opportunity
+  // Opportunity -> draft campaign (reference economics: ₹499 / ₹220 / ₹5,000, ₹50 advance token)
   const convertOppToCampaign = async (opp: Opportunity) => {
-    if (!merchant) return
+    if (!mid) return
     try {
-      const payload = {
-        merchant_id: merchant.id,
-        opportunity_id: opp.id,
-        title: opp.title,
-        item_name: opp.product_category === 't_shirt' ? 'Custom Fest T-Shirt' : opp.title,
-        target_price_paise: 39900,
-        cost_price_paise: 18000,
-        fixed_cost_paise: 500000,
-        voucher_deposit_paise: 5000,
-        min_units: 18,
-        max_units: 50,
-        production_days: 1,
-        costs_verified: true,
-      }
-      const res = await fetch(`${API_BASE}/api/campaigns`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Merchant-Id': String(merchant.id),
+      const newC = await api<Campaign>('/api/campaigns', {
+        merchantId: mid,
+        body: {
+          merchant_id: mid,
+          opportunity_id: opp.id,
+          title: opp.title,
+          item_name: opp.product_category === 't_shirt' ? 'Custom Fest T-Shirt' : opp.title,
+          target_price_paise: 49900,
+          cost_price_paise: 22000,
+          fixed_cost_paise: 500000,
+          voucher_deposit_paise: 5000,
+          min_units: 18,
+          max_units: 80,
+          production_days: 1,
+          costs_verified: false,
         },
-        body: JSON.stringify(payload),
       })
-      if (res.ok) {
-        const newC: Campaign = await res.json()
-        setCampaigns((prev) => [newC, ...prev])
-        selectCampaign(newC)
-        setActiveTab('studio')
-      }
-    } catch (e) {
-      console.error('Failed to create draft', e)
+      setCampaigns((prev) => [newC, ...prev])
+      setSelectedId(newC.id)
+      setActiveTab('studio')
+    } catch (e: any) {
+      alert(`Could not create campaign: ${e.message}`)
     }
   }
 
-  // Update campaign parameters (bumps version)
-  const handleUpdateParameters = async () => {
-    if (!selectedCampaign || !merchant) return
+  const withBusy = async (key: string, fn: () => Promise<void>) => {
+    setBusy(key)
     try {
-      const payload = {
-        target_price_paise: targetPriceRs * 100,
-        cost_price_paise: costPriceRs * 100,
-        fixed_cost_paise: fixedCostRs * 100,
-        max_units: maxCapacity,
-        costs_verified: costsVerified,
-      }
-      const res = await fetch(`${API_BASE}/api/campaigns/${selectedCampaign.id}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Merchant-Id': String(merchant.id),
-        },
-        body: JSON.stringify(payload),
-      })
-      if (res.ok) {
-        const updated: Campaign = await res.json()
-        setSelectedCampaign(updated)
-        setCampaigns((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
-        fetchReadiness(updated.id)
-        alert(`Parameters updated! Campaign bumped to Version ${updated.version}. Approval invalidated.`)
-      }
-    } catch (e) {
-      console.error('Update failed', e)
-    }
-  }
-
-  // Transactional Launch
-  const handleLaunch = async () => {
-    if (!selectedCampaign || !merchant) return
-    setLaunching(true)
-    setLaunchMessage(null)
-    try {
-      const res = await fetch(`${API_BASE}/api/campaigns/${selectedCampaign.id}/launch`, {
-        method: 'POST',
-        headers: { 'X-Merchant-Id': String(merchant.id) },
-      })
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}))
-        throw new Error(err.detail || 'Launch failed')
-      }
-      const data = await res.json()
-      setSelectedCampaign(data.campaign)
-      setCampaigns((prev) => prev.map((c) => (c.id === data.campaign.id ? data.campaign : c)))
-      setLaunchMessage(`🚀 Launched! Version ${data.campaign.version} snapshot locked.`)
-      fetchReadiness(data.campaign.id)
-    } catch (err: any) {
-      setLaunchMessage(`❌ ${err.message}`)
+      await fn()
+    } catch (e: any) {
+      setLaunchMessage(`❌ ${e.message}`)
     } finally {
-      setLaunching(false)
+      setBusy(null)
     }
   }
 
-  // Cancel reservation
+  // Edit pricing / deadline / cap (bumps version server-side, re-runs the gate)
+  const patchCampaign = (patch: CampaignPatch, label: string, key: string) =>
+    withBusy(key, async () => {
+      if (!selectedId) return
+      await api<Campaign>(`/api/campaigns/${selectedId}`, { method: 'PATCH', body: patch, merchantId: mid })
+      setLaunchMessage(`✅ ${label}.`)
+      await refreshLive()
+    })
+
+  const handlePublish = () =>
+    withBusy('publish', async () => {
+      if (!selectedId) return
+      await api<Campaign>(`/api/campaigns/${selectedId}/publish`, { method: 'POST', merchantId: mid })
+      setLaunchMessage('✅ Storefront is live. Share the link to start collecting reservations.')
+      await refreshLive()
+    })
+
+  const handleLaunch = () =>
+    withBusy('launch', async () => {
+      if (!selectedId) return
+      const data = await api<{ campaign: Campaign }>(`/api/campaigns/${selectedId}/launch`, { method: 'POST', merchantId: mid })
+      setLaunchMessage(`🚀 Launched! Version ${data.campaign.version} locked. Production can start.`)
+      await refreshLive()
+    })
+
   const handleCancelReservation = async (reservationId: number) => {
-    if (!selectedCampaign || !merchant) return
-    if (!window.confirm('Cancel this reservation? This frees spots and recomputes readiness.')) return
+    if (!selectedId) return
+    if (!window.confirm('Cancel this reservation? This frees spots and re-runs the launch gate.')) return
     try {
-      const res = await fetch(
-        `${API_BASE}/api/campaigns/${selectedCampaign.id}/reservations/${reservationId}/cancel`,
-        {
-          method: 'POST',
-          headers: { 'X-Merchant-Id': String(merchant.id) },
-        }
-      )
-      if (res.ok) {
-        fetchReservations(selectedCampaign.id)
-        fetchReadiness(selectedCampaign.id)
-        fetchCampaigns()
-      }
+      await api(`/api/campaigns/${selectedId}/reservations/${reservationId}/cancel`, { method: 'POST', merchantId: mid })
+      await refreshLive()
     } catch (e) {
-      console.error('Cancellation failed', e)
+      console.warn('Cancellation failed', e)
     }
   }
 
@@ -476,7 +313,7 @@ export default function MerchantApp() {
           </div>
           <h2 className="text-2xl font-black text-slate-900">Merchant Growth Studio</h2>
           <p className="mt-1 text-xs text-slate-500">
-            Sign in to analyze inventory turns, simulate margins, and launch flash campaigns.
+            Sign in to spot unmet demand, test it with paid reservations, and launch only when the numbers work.
           </p>
         </div>
 
@@ -556,8 +393,9 @@ export default function MerchantApp() {
             </div>
 
             {/* Right: Environment Badge & Logout */}
-            <div className="flex items-center space-x-3">
-              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300">
+            <div className="flex items-center gap-2 sm:gap-3">
+              <SoundboxControls sb={soundbox} />
+              <span className="hidden md:inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300">
                 SYNTHETIC DATA / MOCK PAYMENTS
               </span>
               <button
@@ -589,7 +427,7 @@ export default function MerchantApp() {
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
-              🛠️ Launch Studio & Economics
+              🛠️ Studio
             </button>
             <button
               onClick={() => setActiveTab('readiness')}
@@ -599,7 +437,7 @@ export default function MerchantApp() {
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
-              🛡️ Readiness Gates ({readiness?.readiness_score || 0}%)
+              🛡️ Launch gate ({readiness?.readiness_score || 0}%)
             </button>
             <button
               onClick={() => setActiveTab('reservations')}
@@ -617,6 +455,23 @@ export default function MerchantApp() {
 
       {/* Main Content Area */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {activeTab !== 'opportunities' && campaigns.length > 1 && (
+          <div className="mb-4 flex items-center gap-2 text-xs">
+            <label htmlFor="campaign-picker" className="font-bold text-slate-500">Campaign</label>
+            <select
+              id="campaign-picker"
+              value={selectedId ?? ''}
+              onChange={(e) => setSelectedId(Number(e.target.value))}
+              className="font-bold border border-slate-300 rounded-lg px-2 py-1.5 bg-white text-slate-800 max-w-full"
+            >
+              {campaigns.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title} · {c.state.toLowerCase()} · v{c.version}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         {/* ========================================================================= */}
         {/* TAB 1: OPPORTUNITIES DASHBOARD */}
         {/* ========================================================================= */}
@@ -626,7 +481,7 @@ export default function MerchantApp() {
               <div>
                 <h2 className="text-xl font-black text-slate-950">AI Demand Intelligence</h2>
                 <p className="text-xs text-slate-500 mt-1">
-                  Synthesized from 40 incoming customer enquiries. Ranked by volume, shop capability, and margin potential.
+                  {signalStats ? `X-RAY read ${signalStats.total} customer enquiries (${signalStats.noise} were noise). ` : ''}Ranked by demand, shop capability, margin, capacity and timing. Every card links to its evidence.
                 </p>
               </div>
               <button
@@ -641,6 +496,16 @@ export default function MerchantApp() {
                 )}
               </button>
             </div>
+
+            {mid && (
+              <XrayInputs
+                merchantId={mid}
+                whatsappEnabled={feature(config, 'whatsapp_import')}
+                voiceEnabled={feature(config, 'voice')}
+                aiAvailable={config.ai_available}
+                onImported={onImported}
+              />
+            )}
 
             {/* Opportunity Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -666,6 +531,19 @@ export default function MerchantApp() {
                     <p className="text-xs text-slate-600 mb-3 leading-relaxed">
                       {opp.demand_summary}
                     </p>
+                    {(() => {
+                      const fresh = opp.evidence_signal_ids.filter((id) => newEvidence.has(id))
+                      if (!fresh.length) return null
+                      const voice = fresh.filter((id) => newEvidence.get(id) === 'voice').length
+                      const wa = fresh.length - voice
+                      return (
+                        <div className="mb-3 inline-flex flex-wrap gap-1.5 text-[10px] font-bold">
+                          <span className="bg-emerald-600 text-white px-2 py-0.5 rounded-full">+{fresh.length} new evidence</span>
+                          {wa > 0 && <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full">💬 {wa} WhatsApp</span>}
+                          {voice > 0 && <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full">🎙️ {voice} voice</span>}
+                        </div>
+                      )
+                    })()}
 
                     {/* Score Breakdown Pills */}
                     <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 mb-4 space-y-1.5 text-[11px]">
@@ -724,410 +602,81 @@ export default function MerchantApp() {
         )}
 
         {/* ========================================================================= */}
-        {/* TAB 2: LAUNCH STUDIO & ECONOMICS SIMULATOR */}
+        {/* TAB 2: STUDIO (what-if) */}
         {/* ========================================================================= */}
         {activeTab === 'studio' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            {/* Left 5 Cols: Editable Parameters */}
-            <div className="lg:col-span-5 space-y-6">
-              <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-4">
-                <div className="flex justify-between items-center pb-3 border-b border-slate-100">
-                  <div>
-                    <h3 className="font-black text-base text-slate-950">Campaign Pricing & Capacity</h3>
-                    <p className="text-xs text-slate-400">
-                      {selectedCampaign ? `${selectedCampaign.title} (v${selectedCampaign.version})` : 'Select or create a campaign'}
-                    </p>
-                  </div>
-                  {campaigns.length > 0 && (
-                    <select
-                      value={selectedCampaign?.id || ''}
-                      onChange={(e) => {
-                        const found = campaigns.find((c) => c.id === Number(e.target.value))
-                        if (found) selectCampaign(found)
-                      }}
-                      className="text-xs font-bold border border-slate-300 rounded-lg px-2 py-1 bg-white text-slate-700"
-                    >
-                      {campaigns.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.title} (v{c.version})
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-
-                <div className="bg-amber-50 p-3 rounded-lg border border-amber-200 text-[11px] text-amber-800 leading-snug">
-                  ⚠️ <strong>Hard Rule #2 & Invalidation:</strong> Editing pricing, cost, or capacity increments campaign version and revokes existing approval.
-                </div>
-
-                {/* Offer Price Input */}
-                <div>
-                  <div className="flex justify-between text-xs font-bold text-slate-700 mb-1">
-                    <span>Offer Selling Price</span>
-                    <span className="text-[#00b9f5] text-sm">₹{targetPriceRs}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={250}
-                    max={999}
-                    step={10}
-                    value={targetPriceRs}
-                    onChange={(e) => setTargetPriceRs(Number(e.target.value))}
-                    className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-[#00b9f5]"
-                  />
-                  <div className="flex justify-between text-[10px] text-slate-400 mt-1">
-                    <span>₹250</span>
-                    <span>₹999</span>
-                  </div>
-                </div>
-
-                {/* Variable Cost Input */}
-                <div>
-                  <div className="flex justify-between text-xs font-bold text-slate-700 mb-1">
-                    <span>Variable Production Cost (Blank + Print)</span>
-                    <span className="text-slate-900 text-sm">₹{costPriceRs}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={100}
-                    max={400}
-                    step={5}
-                    value={costPriceRs}
-                    onChange={(e) => setCostPriceRs(Number(e.target.value))}
-                    className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-slate-700"
-                  />
-                  <div className="flex justify-between text-[10px] text-slate-400 mt-1">
-                    <span>₹100</span>
-                    <span>₹400</span>
-                  </div>
-                </div>
-
-                {/* Fixed Cost Input */}
-                <div>
-                  <div className="flex justify-between text-xs font-bold text-slate-700 mb-1">
-                    <span>Fixed Overhead / Setup Cost</span>
-                    <span className="text-slate-900 text-sm">₹{fixedCostRs}</span>
-                  </div>
-                  <input
-                    type="number"
-                    value={fixedCostRs}
-                    onChange={(e) => setFixedCostRs(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono"
-                  />
-                </div>
-
-                {/* Max Capacity */}
-                <div>
-                  <div className="flex justify-between text-xs font-bold text-slate-700 mb-1">
-                    <span>Print Batch Max Capacity Spots</span>
-                    <span className="text-slate-900 text-sm">{maxCapacity} units</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={10}
-                    max={100}
-                    step={5}
-                    value={maxCapacity}
-                    onChange={(e) => setMaxCapacity(Number(e.target.value))}
-                    className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-slate-700"
-                  />
-                </div>
-
-                {/* Safety Buffer */}
-                <div>
-                  <div className="flex justify-between text-xs font-bold text-slate-700 mb-1">
-                    <span>Safety Buffer %</span>
-                    <span className="text-slate-900 text-sm">{bufferPct}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={50}
-                    step={5}
-                    value={bufferPct}
-                    onChange={(e) => setBufferPct(Number(e.target.value))}
-                    className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-slate-700"
-                  />
-                </div>
-
-                {/* Costs Verified Checkbox */}
-                <div className="pt-2">
-                  <label className="flex items-center space-x-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={costsVerified}
-                      onChange={(e) => setCostsVerified(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-[#00b9f5] focus:ring-[#00b9f5]"
-                    />
-                    <span className="text-xs font-semibold text-slate-700">
-                      Merchant Costs Formally Verified
-                    </span>
-                  </label>
-                </div>
-
-                <button
-                  onClick={handleUpdateParameters}
-                  disabled={!selectedCampaign}
-                  className="w-full py-3 px-4 rounded-xl font-bold text-xs text-slate-950 bg-[#00b9f5] hover:bg-[#00a3d9] disabled:opacity-50 transition-all shadow-sm"
-                >
-                  Save & Bump Version (Regresses Approval) →
-                </button>
-              </div>
-            </div>
-
-            {/* Right 7 Cols: Live Economics & Stress Table */}
-            <div className="lg:col-span-7 space-y-6">
-              {/* Summary KPIs */}
-              <div className="grid grid-cols-3 gap-4">
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 text-center">
-                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Unit Margin
-                  </span>
-                  <span className="text-2xl font-black text-slate-950">
-                    ₹{simData ? (simData.contribution_paise / 100).toFixed(0) : '0'}
-                  </span>
-                  <span className="text-[10px] text-emerald-600 block mt-0.5 font-bold">
-                    {targetPriceRs > 0 ? `${Math.round(((targetPriceRs - costPriceRs) / targetPriceRs) * 100)}% margin` : ''}
-                  </span>
-                </div>
-
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 text-center">
-                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Break-Even Units
-                  </span>
-                  <span className="text-2xl font-black text-slate-950">
-                    {simData?.break_even_units || 0}
-                  </span>
-                  <span className="text-[10px] text-slate-400 block mt-0.5">
-                    Covers ₹{fixedCostRs} overhead
-                  </span>
-                </div>
-
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 text-center">
-                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Buffered Target ({bufferPct}%)
-                  </span>
-                  <span className="text-2xl font-black text-[#00b9f5]">
-                    {simData?.buffered_target_units || 0}
-                  </span>
-                  <span className="text-[10px] text-slate-400 block mt-0.5">
-                    Minimum for launch
-                  </span>
-                </div>
-              </div>
-
-              {/* Stress Sensitivity Table */}
-              <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
-                <div className="flex justify-between items-center mb-4">
-                  <div>
-                    <h3 className="font-black text-base text-slate-950">Volume Sensitivity & Stress Table</h3>
-                    <p className="text-xs text-slate-400">
-                      Deterministic engine projections across unit order sizes (paise exact).
-                    </p>
-                  </div>
-                  {simulating && (
-                    <span className="text-xs text-slate-400 animate-pulse">Calculating...</span>
-                  )}
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
-                      <tr>
-                        <th className="py-2.5 px-3">Units</th>
-                        <th className="py-2.5 px-3">Revenue</th>
-                        <th className="py-2.5 px-3">Total Cost</th>
-                        <th className="py-2.5 px-3">Net Profit/Loss</th>
-                        <th className="py-2.5 px-3">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 font-mono">
-                      {simData?.stress_table.map((row, i) => (
-                        <tr
-                          key={i}
-                          className={`${
-                            row.units === simData.break_even_units
-                              ? 'bg-sky-50/50 font-bold'
-                              : row.units === simData.buffered_target_units
-                              ? 'bg-emerald-50/50 font-bold'
-                              : ''
-                          }`}
-                        >
-                          <td className="py-2.5 px-3 font-sans font-bold flex items-center space-x-1.5">
-                            <span>{row.units}</span>
-                            {row.units === simData.break_even_units && (
-                              <span className="text-[10px] bg-sky-100 text-sky-800 px-1.5 py-0.2 rounded font-sans">
-                                Break-even
-                              </span>
-                            )}
-                            {row.units === simData.buffered_target_units && (
-                              <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-sans">
-                                Target
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            ₹{(row.revenue_paise / 100).toLocaleString('en-IN')}
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-500">
-                            ₹{(row.total_cost_paise / 100).toLocaleString('en-IN')}
-                          </td>
-                          <td
-                            className={`py-2.5 px-3 font-bold ${
-                              row.net_contribution_paise >= 0 ? 'text-emerald-600' : 'text-red-500'
-                            }`}
-                          >
-                            ₹{(row.net_contribution_paise / 100).toLocaleString('en-IN')}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {row.is_profitable ? (
-                              <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[10px] font-bold">
-                                Profitable
-                              </span>
-                            ) : (
-                              <span className="text-red-700 bg-red-50 px-2 py-0.5 rounded text-[10px] font-bold">
-                                Loss
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          </div>
+          selectedCampaign ? (
+            <WhatIfStudio campaign={selectedCampaign} busy={busy} onSave={(patch, label) => patchCampaign(patch, label, 'save')} />
+          ) : (
+            <EmptyCampaign />
+          )
         )}
 
         {/* ========================================================================= */}
-        {/* TAB 3: READINESS GATES & LAUNCH BUTTON */}
+        {/* TAB 3: LAUNCH GATE */}
         {/* ========================================================================= */}
         {activeTab === 'readiness' && (
-          <div className="max-w-4xl mx-auto space-y-6">
-            <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div>
-                <h2 className="text-xl font-black text-slate-950">Pre-Flight Readiness Gates</h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  All 5 gates must clear before transactional launch to protect shop cash and capacity.
-                </p>
-              </div>
-              <div className="flex items-center space-x-3">
-                <div className="text-right">
-                  <span className="text-2xl font-black text-slate-950">
-                    {readiness?.readiness_score || 0}%
-                  </span>
-                  <span className="text-[10px] text-slate-400 block font-bold">
-                    {readiness?.is_ready ? 'READY FOR LAUNCH' : 'GATES PENDING'}
-                  </span>
-                </div>
-              </div>
+          selectedCampaign ? (
+            <div className="space-y-6">
+            <GateChecklist
+              campaign={selectedCampaign}
+              readiness={readiness}
+              reservations={reservations}
+              busy={busy}
+              message={launchMessage}
+              lastUpdated={lastUpdated}
+              live={liveEnabled}
+              storefrontUrl={`${PUBLIC_BASE_URL}/c/${selectedCampaign.slug}`}
+              onPublish={handlePublish}
+              onLaunch={handleLaunch}
+              onPatch={(patch, label) => patchCampaign(patch, label, 'patch')}
+            />
+            {['VALIDATING', 'READY', 'APPROVED'].includes(selectedCampaign.state) && mid && feature(config, 'share_kit') && (
+              <ShareKit campaignId={selectedCampaign.id} merchantId={mid} refreshKey={`${selectedCampaign.version}-${selectedCampaign.reserved_units}`} />
+            )}
+            {['APPROVED', 'IN_PRODUCTION', 'FULFILLED'].includes(selectedCampaign.state) && mid && (
+              <ProductionPanel
+                campaignId={selectedCampaign.id}
+                merchantId={mid}
+                refreshKey={`${selectedCampaign.version}-${paidRes.length}`}
+              />
+            )}
             </div>
-
-            {/* 5 Gate Cards */}
-            <div className="space-y-3">
-              {readiness &&
-                Object.entries(readiness.gates).map(([key, gate]) => (
-                  <div
-                    key={key}
-                    className={`p-4 rounded-xl border flex items-start space-x-3 transition-all ${
-                      gate.passed
-                        ? 'bg-emerald-50/40 border-emerald-200'
-                        : 'bg-red-50/40 border-red-200'
-                    }`}
-                  >
-                    <div
-                      className={`h-6 w-6 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
-                        gate.passed ? 'bg-emerald-500 text-white' : 'bg-red-500 text-white'
-                      }`}
-                    >
-                      {gate.passed ? '✓' : '✕'}
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex justify-between items-center mb-0.5">
-                        <span className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                          Gate: {key.replace('_', ' ')}
-                        </span>
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                            gate.passed
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-red-100 text-red-800'
-                          }`}
-                        >
-                          {gate.passed ? 'PASSED' : 'BLOCKED'}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-600">{gate.reason}</p>
-                    </div>
-                  </div>
-                ))}
-            </div>
-
-            {/* Launch Action Section */}
-            <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 text-center space-y-4">
-              {launchMessage && (
-                <div className="p-3 bg-sky-50 border border-sky-200 text-sky-900 text-xs font-medium rounded-lg">
-                  {launchMessage}
-                </div>
-              )}
-
-              <div className="max-w-md mx-auto space-y-2">
-                <button
-                  onClick={handleLaunch}
-                  disabled={!readiness?.is_ready || launching || selectedCampaign?.state === 'APPROVED'}
-                  className="w-full py-4 px-6 rounded-2xl font-black text-sm tracking-wide text-slate-950 bg-[#00b9f5] hover:bg-[#00a3d9] disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed shadow-md transition-all flex items-center justify-center space-x-2"
-                >
-                  {launching ? (
-                    <span>Executing Transactional Launch...</span>
-                  ) : selectedCampaign?.state === 'APPROVED' ? (
-                    <span>Campaign Already Launched & Version Locked ✓</span>
-                  ) : readiness?.is_ready ? (
-                    <span>🚀 Launch Flash Campaign to Storefront</span>
-                  ) : (
-                    <span>Launch Disabled (Clear All 5 Gates to Unlock)</span>
-                  )}
-                </button>
-
-                {selectedCampaign && (
-                  <p className="text-xs text-slate-400">
-                    Public Storefront link:{' '}
-                    <Link
-                      to={`/c/${selectedCampaign.slug}`}
-                      target="_blank"
-                      className="text-[#00b9f5] font-bold hover:underline"
-                    >
-                      /c/{selectedCampaign.slug} ↗
-                    </Link>
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
+          ) : (
+            <EmptyCampaign />
+          )
         )}
 
         {/* ========================================================================= */}
         {/* TAB 4: RESERVATIONS LIST */}
         {/* ========================================================================= */}
         {activeTab === 'reservations' && (
-          <div className="space-y-6">
+          <div className="space-y-6 overflow-x-auto">
             <div className="flex justify-between items-center bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
               <div>
-                <h2 className="text-xl font-black text-slate-950">Voucher Reservations</h2>
+                <h2 className="text-xl font-black text-slate-950">Reservations</h2>
                 <p className="text-xs text-slate-500 mt-1">
                   Live pre-order bookings for {selectedCampaign?.title || 'active campaign'}.
                 </p>
               </div>
-              <span className="text-xs font-bold bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg">
-                Total Units Reserved: {selectedCampaign?.reserved_units || 0} / {selectedCampaign?.max_units || 0}
-              </span>
+              <div className="flex flex-wrap gap-2 text-xs font-bold">
+                <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-lg">
+                  Paid: {paidRes.reduce((s, r) => s + r.units_reserved, 0)} units
+                </span>
+                <span className="bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1.5 rounded-lg">
+                  Awaiting token: {unpaidRes.reduce((s, r) => s + r.units_reserved, 0)} units
+                </span>
+                <span className="bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg">
+                  Spots held: {selectedCampaign?.reserved_units || 0} / {selectedCampaign?.max_units || 0}
+                </span>
+              </div>
             </div>
 
             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                   <tr>
-                    <th className="py-3 px-4">Voucher Code</th>
+                    <th className="py-3 px-4">Reservation code</th>
                     <th className="py-3 px-4">Customer</th>
                     <th className="py-3 px-4">Phone</th>
                     <th className="py-3 px-4">Units</th>
@@ -1154,16 +703,22 @@ export default function MerchantApp() {
                         <td className="py-3 px-4 font-mono text-slate-600">
                           {r.customer_phone}
                         </td>
-                        <td className="py-3 px-4 font-bold">{r.units_reserved}</td>
+                        <td className="py-3 px-4">
+                          <div className="font-bold">{r.units_reserved}</div>
+                          {r.sizes && <div className="text-[10px] text-slate-500 whitespace-nowrap">{sizeSummary(r.sizes)}</div>}
+                          {r.line_items && <div className="text-[10px] text-slate-400">group order</div>}
+                        </td>
                         <td className="py-3 px-4">
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              r.status === 'CONFIRMED'
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${
+                              r.status === 'CONFIRMED' || r.status === 'REDEEMED'
                                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-slate-100 text-slate-500'
+                                : r.status === 'PENDING_PAYMENT'
+                                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                  : 'bg-slate-100 text-slate-500'
                             }`}
                           >
-                            {r.status}
+                            {r.status === 'CONFIRMED' ? '✓ Paid' : r.status === 'PENDING_PAYMENT' ? '⏳ Awaiting token' : r.status === 'REDEEMED' ? '✓ Collected' : r.status.toLowerCase()}
                           </span>
                         </td>
                         <td className="py-3 px-4 text-right">
@@ -1185,6 +740,7 @@ export default function MerchantApp() {
           </div>
         )}
       </main>
+      <SoundboxToasts sb={soundbox} />
 
       {/* ========================================================================= */}
       {/* EVIDENCE DRAWER SLIDE-OVER */}
@@ -1219,13 +775,16 @@ export default function MerchantApp() {
                 {loadingEvidence ? (
                   <div className="py-12 text-center text-xs text-slate-400">Loading evidence signals...</div>
                 ) : (
-                  evidenceSignals.map((sig) => (
+                  [...evidenceSignals].sort((a, b) => Number(newEvidence.has(b.id)) - Number(newEvidence.has(a.id))).map((sig) => (
                     <div
                       key={sig.id}
-                      className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-1.5"
+                      className={`p-3.5 rounded-xl border space-y-1.5 ${newEvidence.has(sig.id) ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-slate-50'}`}
                     >
                       <div className="flex justify-between items-center text-[10px]">
-                        <span className="font-mono font-bold text-slate-500">Signal #{sig.id}</span>
+                        <span className="font-mono font-bold text-slate-500">
+                          Signal #{sig.id}
+                          {newEvidence.has(sig.id) && <span className="ml-1.5 bg-emerald-600 text-white px-1.5 py-0.5 rounded font-sans">NEW</span>}
+                        </span>
                         <span className="bg-sky-100 text-sky-800 px-1.5 py-0.5 rounded font-semibold uppercase">
                           {sig.source}
                         </span>
@@ -1237,7 +796,7 @@ export default function MerchantApp() {
                         {sig.detected_quantity && (
                           <span>Qty: <strong>{sig.detected_quantity}</strong></span>
                         )}
-                        <span>Intent Score: <strong>{sig.intent_score}/100</strong></span>
+                        {sig.intent_score > 0 && <span>Intent Score: <strong>{sig.intent_score}/100</strong></span>}
                       </div>
                     </div>
                   ))
