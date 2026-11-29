@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import { api, rupees } from '../lib/api'
+import type { T } from '../lib/storefrontI18n'
 
 export interface ReservationResult {
   reservation_id: number
@@ -21,13 +22,14 @@ interface Props {
   reservation: ReservationResult
   merchantName: string
   onPaid: (r: ReservationResult) => void
+  t: T
 }
 
 /**
  * Mock "Pay with Paytm UPI" screen. Clearly labelled demo: the QR's payee is invalid and the
  * button only fires the backend's MOCK payment event. Never calls a real Paytm API.
  */
-export default function UpiTokenPay({ slug, reservation, merchantName, onPaid }: Props) {
+export default function UpiTokenPay({ slug, reservation, merchantName, onPaid, t }: Props) {
   const [qr, setQr] = useState<string | null>(null)
   const [paying, setPaying] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -63,7 +65,7 @@ export default function UpiTokenPay({ slug, reservation, merchantName, onPaid }:
       <div className="rounded-2xl border-2 border-[#00b9f5] overflow-hidden">
         <div className="bg-[#002e6e] text-white px-4 py-3 flex items-center justify-between">
           <div>
-            <div className="text-[11px] uppercase tracking-wider text-sky-200 font-bold">Pay with</div>
+            <div className="text-[11px] uppercase tracking-wider text-sky-200 font-bold">{t('payWith')}</div>
             <div className="font-black text-lg leading-none">
               Paytm <span className="text-[#00b9f5]">UPI</span>
             </div>
@@ -73,10 +75,10 @@ export default function UpiTokenPay({ slug, reservation, merchantName, onPaid }:
 
         <div className="p-4 text-center space-y-3 bg-white">
           <div>
-            <div className="text-xs text-slate-500">Advance token to {merchantName}</div>
+            <div className="text-xs text-slate-500">{t('tokenTo', { shop: merchantName })}</div>
             <div className="text-3xl font-black text-slate-950 tabular-nums">{rupees(reservation.deposit_paid_paise)}</div>
             <div className="text-[11px] text-slate-500">
-              {reservation.units_reserved} unit{reservation.units_reserved > 1 ? 's' : ''} · code {reservation.voucher_code}
+              {t('units', { n: reservation.units_reserved, code: reservation.voucher_code })}
             </div>
           </div>
 
@@ -92,12 +94,11 @@ export default function UpiTokenPay({ slug, reservation, merchantName, onPaid }:
             disabled={paying}
             className="w-full py-3.5 rounded-xl bg-[#00b9f5] hover:bg-[#00a3d9] text-slate-950 font-black text-sm shadow-sm disabled:opacity-60"
           >
-            {paying ? 'Processing demo payment…' : `Simulate payment success · ${rupees(reservation.deposit_paid_paise)}`}
+            {paying ? t('processing') : t('simulate', { amount: rupees(reservation.deposit_paid_paise) })}
           </button>
           {error && <div className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg p-2">{error}</div>}
           <p className="text-[10px] text-slate-400 leading-snug">
-            This is a mock Paytm UPI screen for the demo. No money moves and no real Paytm API is called.
-            Your spots are held until you pay or the shop cancels them.
+            {t('payNote')}
           </p>
         </div>
       </div>

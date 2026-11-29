@@ -59,6 +59,8 @@ class CampaignResponse(BaseModel):
     ends_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+    copy_hi: Optional[Dict[str, Optional[str]]] = None
+    copy_hi_source: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -127,6 +129,7 @@ class PublicCampaignResponse(BaseModel):
     ends_at: Optional[datetime] = None
     is_active: bool
     merchant_name: Optional[str] = None
+    copy_hi: Optional[Dict[str, Optional[str]]] = None
 
 
 SIZES = ("S", "M", "L", "XL", "XXL")

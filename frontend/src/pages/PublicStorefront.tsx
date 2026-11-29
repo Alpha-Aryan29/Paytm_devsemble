@@ -4,6 +4,7 @@ import UpiTokenPay, { ReservationResult } from '../components/UpiTokenPay'
 import { api, AppConfig, DEFAULT_CONFIG, feature, rupees } from '../lib/api'
 import { countSizes, GroupRow, parseGroupList, Size, SIZES, sizeSummary } from '../lib/sizes'
 import { usePolling } from '../lib/usePolling'
+import { Lang, makeT, T } from '../lib/storefrontI18n'
 
 interface PublicCampaign {
   title: string
@@ -22,6 +23,7 @@ interface PublicCampaign {
   ends_at: string | null
   is_active: boolean
   merchant_name?: string | null
+  copy_hi?: Partial<Record<'title' | 'item_name' | 'description' | 'marketing_copy' | 'terms', string | null>> | null
 }
 
 const MAX_SINGLE = 5
@@ -52,6 +54,22 @@ export default function PublicStorefront() {
   const [loading, setLoading] = useState(true)
   const [fetchError, setFetchError] = useState<string | null>(null)
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG)
+  // Per-viewer language preference (English / हिंदी); safe if storage is unavailable.
+  const [lang, setLangState] = useState<Lang>(() => {
+    try {
+      return localStorage.getItem('mitra_store_lang') === 'hi' ? 'hi' : 'en'
+    } catch {
+      return 'en'
+    }
+  })
+  const setLang = (l: Lang) => {
+    setLangState(l)
+    try {
+      localStorage.setItem('mitra_store_lang', l)
+    } catch {
+      /* ignore */
+    }
+  }
 
   // Form
   const [mode, setMode] = useState<'single' | 'group'>('single')
@@ -93,6 +111,9 @@ export default function PublicStorefront() {
   usePolling(loadCampaign, 10_000, !!campaign)
 
   const groupEnabled = feature(config, 'bulk_order')
+  const hindiAvailable = feature(config, 'hindi') && !!campaign?.copy_hi
+  const activeLang: Lang = hindiAvailable ? lang : 'en'
+  const t = makeT(activeLang)
   const validRows = rows.filter((r) => r.name.trim())
   const units = mode === 'group' ? validRows.length : quantity
 
@@ -106,19 +127,19 @@ export default function PublicStorefront() {
     e.preventDefault()
     if (!campaign) return
     if (!customerName.trim() || !customerPhone.trim()) {
-      setSubmitError('Please enter your name and mobile number.')
+      setSubmitError(t('errNamePhone'))
       return
     }
     if (mode === 'group' && validRows.length === 0) {
-      setSubmitError('Add at least one name to the group order.')
+      setSubmitError(t('errGroupEmpty'))
       return
     }
     if (units > campaign.spots_left) {
-      setSubmitError(`Only ${campaign.spots_left} spot(s) left. Reduce the order to fit.`)
+      setSubmitError(t('errTooMany', { n: campaign.spots_left }))
       return
     }
     if (!consent) {
-      setSubmitError('Please tick the box to agree to the advance token terms.')
+      setSubmitError(t('errConsent'))
       return
     }
     setSubmitting(true)
@@ -181,6 +202,9 @@ export default function PublicStorefront() {
   }
 
   const merchantName = campaign.merchant_name || 'the shop'
+  // Campaign copy: stored Hindi translation when हिंदी is selected, else the original.
+  const hi = activeLang === 'hi' ? campaign.copy_hi : null
+  const copy = (k: 'title' | 'item_name' | 'description' | 'marketing_copy' | 'terms') => hi?.[k] || campaign[k] || ''
   const isSoldOut = campaign.spots_left <= 0
   const savingsPaise = Math.max(0, campaign.base_price_paise - campaign.target_price_paise)
   const tokenPaise = campaign.voucher_deposit_paise * Math.max(1, units)
@@ -198,30 +222,42 @@ export default function PublicStorefront() {
             <span className="font-extrabold text-base tracking-tight text-slate-900">Mitra</span>
             <span className="text-xs font-bold text-[#00b9f5] bg-sky-50 px-1.5 py-0.5 rounded">PAYTM</span>
           </div>
-          <span className="text-[11px] font-semibold text-slate-700 truncate ml-3">{merchantName}</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[11px] font-semibold text-slate-700 truncate">{merchantName}</span>
+            {hindiAvailable && (
+              <div className="flex bg-slate-100 rounded-lg p-0.5 text-[11px] font-bold shrink-0" role="group" aria-label="Language">
+                {(['en', 'hi'] as const).map((l) => (
+                  <button key={l} onClick={() => setLang(l)} aria-pressed={activeLang === l}
+                    className={`px-2 py-0.5 rounded-md ${activeLang === l ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'}`}>
+                    {l === 'hi' ? 'हिंदी' : 'English'}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Product */}
         <div className="p-5 border-b border-slate-100 bg-gradient-to-b from-sky-50/50 to-white">
           <div className="flex items-center gap-2 mb-2.5">
-            <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-[#002e6e] text-white">Pre-order</span>
-            <span className="text-xs font-medium text-slate-500 truncate">{campaign.item_name}</span>
+            <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-[#002e6e] text-white">{t('preorder')}</span>
+            <span className="text-xs font-medium text-slate-500 truncate">{copy('item_name')}</span>
           </div>
-          <h1 className="text-2xl font-black text-slate-950 leading-tight tracking-tight mb-2">{campaign.title}</h1>
-          {campaign.marketing_copy && (
-            <p className="text-xs text-sky-900 font-medium bg-sky-100/70 p-2.5 rounded-lg mb-3 border border-sky-200/50 leading-relaxed">{campaign.marketing_copy}</p>
+          <h1 className="text-2xl font-black text-slate-950 leading-tight tracking-tight mb-2">{copy('title')}</h1>
+          {copy('marketing_copy') && (
+            <p className="text-xs text-sky-900 font-medium bg-sky-100/70 p-2.5 rounded-lg mb-3 border border-sky-200/50 leading-relaxed">{copy('marketing_copy')}</p>
           )}
           <div className="flex items-baseline gap-3 mb-2">
             <span className="text-3xl font-black text-slate-950">{rupees(campaign.target_price_paise)}</span>
             {savingsPaise > 0 && (
               <>
                 <span className="text-sm font-semibold text-slate-400 line-through">{rupees(campaign.base_price_paise)}</span>
-                <span className="text-xs font-bold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded">Save {rupees(savingsPaise)}</span>
+                <span className="text-xs font-bold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded">{t('save', { amount: rupees(savingsPaise) })}</span>
               </>
             )}
           </div>
           <p className="text-[11px] text-slate-500">
-            Reserve with a {rupees(campaign.voucher_deposit_paise)} advance token per piece. Pay the balance at pickup. Printing starts only when the batch is confirmed.
+            {t('tokenLine', { token: rupees(campaign.voucher_deposit_paise) })}
           </p>
         </div>
 
@@ -229,34 +265,34 @@ export default function PublicStorefront() {
         <div className="px-5 py-4 bg-slate-50 border-b border-slate-200">
           <div className="flex items-center justify-between mb-1.5 text-xs font-bold">
             <span className={isSoldOut ? 'text-red-600' : 'text-slate-800'}>
-              {isSoldOut ? 'Batch full' : `${campaign.spots_left} of ${campaign.total_spots} spots left`}
+              {isSoldOut ? t('batchFull') : t('spotsLeft', { left: campaign.spots_left, total: campaign.total_spots })}
             </span>
-            <span className="text-slate-600">{spotsPct}% reserved</span>
+            <span className="text-slate-600">{t('reservedPct', { pct: spotsPct })}</span>
           </div>
           <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
             <div className={`h-full transition-all duration-500 ${isSoldOut ? 'bg-red-500' : 'bg-[#00b9f5]'}`} style={{ width: `${spotsPct}%` }} />
           </div>
-          {campaign.ends_at && <Countdown endsAt={campaign.ends_at} />}
+          {campaign.ends_at && <Countdown endsAt={campaign.ends_at} t={t} />}
         </div>
 
         {/* Pay / confirmation / form */}
         <div id="booking" className="scroll-mt-14" />
         {reservation && !reservation.is_paid && (
           <>
-            <UpiTokenPay slug={slug} reservation={reservation} merchantName={merchantName} onPaid={onPaid} />
+            <UpiTokenPay slug={slug} reservation={reservation} merchantName={merchantName} onPaid={onPaid} t={t} />
             <button onClick={resetForAnother} className="mx-5 mb-5 text-xs font-semibold text-slate-500 underline">
-              Start a different booking
+              {t('startOver')}
             </button>
           </>
         )}
 
         {reservation && reservation.is_paid && (
-          <Confirmation reservation={reservation} campaign={campaign} merchantName={merchantName} onAnother={resetForAnother} />
+          <Confirmation reservation={reservation} campaign={campaign} merchantName={merchantName} onAnother={resetForAnother} t={t} />
         )}
 
         {!reservation && (
           <div className="p-5 border-b border-slate-100">
-            <h2 className="text-base font-extrabold text-slate-950 mb-3">Reserve yours</h2>
+            <h2 className="text-base font-extrabold text-slate-950 mb-3">{t('reserveYours')}</h2>
 
             {campaign.is_active && !isSoldOut ? (
               <form onSubmit={handleReservation} className="space-y-4">
@@ -265,7 +301,7 @@ export default function PublicStorefront() {
                     {(['single', 'group'] as const).map((m) => (
                       <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)}
                         className={`py-2 rounded-lg transition-all ${mode === m ? 'bg-white shadow-sm text-slate-950' : 'text-slate-500'}`}>
-                        {m === 'single' ? 'Just me' : 'Group order (class rep)'}
+                        {m === 'single' ? t('justMe') : t('group')}
                       </button>
                     ))}
                   </div>
@@ -273,7 +309,7 @@ export default function PublicStorefront() {
 
                 {mode === 'single' ? (
                   <>
-                    <Field label="Size">
+                    <Field label={t('size')}>
                       <div className="grid grid-cols-5 gap-2">
                         {SIZES.map((s) => (
                           <button key={s} type="button" onClick={() => setSize(s)} aria-pressed={size === s}
@@ -283,7 +319,7 @@ export default function PublicStorefront() {
                         ))}
                       </div>
                     </Field>
-                    <Field label={`Quantity (max ${Math.min(MAX_SINGLE, campaign.spots_left)})`}>
+                    <Field label={t('quantity', { max: Math.min(MAX_SINGLE, campaign.spots_left) })}>
                       <div className="flex items-center gap-3">
                         <div className="flex items-center border border-slate-300 rounded-lg overflow-hidden h-10">
                           <button type="button" onClick={() => setQuantity((q) => Math.max(1, q - 1))} className="px-3 h-full bg-slate-50 hover:bg-slate-100 font-bold" aria-label="Fewer">−</button>
@@ -296,35 +332,35 @@ export default function PublicStorefront() {
                   </>
                 ) : (
                   <GroupRows rows={rows} setRows={setRows} pasteOpen={pasteOpen} setPasteOpen={setPasteOpen}
-                    pasteText={pasteText} setPasteText={setPasteText} spotsLeft={campaign.spots_left} />
+                    pasteText={pasteText} setPasteText={setPasteText} spotsLeft={campaign.spots_left} t={t} />
                 )}
 
-                <Field label={mode === 'group' ? 'Your name (organiser)' : 'Full name'}>
+                <Field label={mode === 'group' ? t('organiser') : t('fullName')}>
                   <input type="text" required value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="e.g. Aman Verma"
                     className="block w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-[#00b9f5] focus:border-[#00b9f5] outline-none" />
                 </Field>
-                <Field label="Mobile number (WhatsApp)">
+                <Field label={t('mobile')}>
                   <div className="flex">
                     <span className="inline-flex items-center px-3 rounded-l-lg border border-r-0 border-slate-300 bg-slate-50 text-slate-500 text-sm">+91</span>
                     <input type="tel" inputMode="numeric" required value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value.replace(/[^\d]/g, '').slice(0, 10))} placeholder="98765 43210"
                       className="block w-full px-3 py-2.5 border border-slate-300 rounded-r-lg text-sm focus:ring-2 focus:ring-[#00b9f5] focus:border-[#00b9f5] outline-none" />
                   </div>
                 </Field>
-                <Field label="Email (optional)">
+                <Field label={t('email')}>
                   <input type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} placeholder="you@example.com"
                     className="block w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-[#00b9f5] focus:border-[#00b9f5] outline-none" />
                 </Field>
 
                 <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1">
-                  <Row k="Order" v={`${units} × ${rupees(campaign.target_price_paise)} = ${rupees(units * campaign.target_price_paise)}`} />
-                  <Row k="Advance token now" v={rupees(tokenPaise)} strong />
-                  <Row k="Balance at pickup" v={rupees(Math.max(0, units * campaign.target_price_paise - tokenPaise))} />
+                  <Row k={t('order')} v={`${units} × ${rupees(campaign.target_price_paise)} = ${rupees(units * campaign.target_price_paise)}`} />
+                  <Row k={t('tokenNow')} v={rupees(tokenPaise)} strong />
+                  <Row k={t('balance')} v={rupees(Math.max(0, units * campaign.target_price_paise - tokenPaise))} />
                 </div>
 
                 <label className="flex items-start gap-2.5 cursor-pointer">
                   <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#00b9f5]" />
                   <span className="text-xs text-slate-600 leading-snug">
-                    I agree to pay a <strong>{rupees(tokenPaise)} advance token</strong> (demo payment) to reserve. I pay the balance at pickup, and get the token back if the batch doesn't go ahead.
+                    {t('consent', { token: rupees(tokenPaise) })}
                   </span>
                 </label>
 
@@ -332,21 +368,21 @@ export default function PublicStorefront() {
 
                 <button type="submit" disabled={submitting || units < 1}
                   className="w-full py-3.5 rounded-xl bg-[#00b9f5] hover:bg-[#00a3d9] text-slate-950 font-black text-sm shadow-sm disabled:opacity-60">
-                  {submitting ? 'Reserving…' : `Reserve ${units} · pay ${rupees(tokenPaise)} token`}
+                  {submitting ? t('reserving') : t('reserveBtn', { units, token: rupees(tokenPaise) })}
                 </button>
               </form>
             ) : (
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-sm text-slate-600">
-                {isSoldOut ? 'Every spot in this batch is reserved. Check back for the next print run.' : 'This campaign is not taking reservations right now.'}
+                {isSoldOut ? t('soldOut') : t('inactive')}
               </div>
             )}
           </div>
         )}
 
-        {campaign.terms && (
+        {copy('terms') && (
           <div className="p-5 bg-slate-50 flex-1">
-            <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-2">Reservation terms</h3>
-            <p className="text-[11px] text-slate-600 leading-relaxed whitespace-pre-line">{campaign.terms}</p>
+            <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-2">{t('terms')}</h3>
+            <p className="text-[11px] text-slate-600 leading-relaxed whitespace-pre-line">{copy('terms')}</p>
           </div>
         )}
         <div className="px-5 py-3 text-center text-[10px] text-slate-400 border-t border-slate-200">
@@ -357,7 +393,7 @@ export default function PublicStorefront() {
   )
 }
 
-function Countdown({ endsAt }: { endsAt: string }) {
+function Countdown({ endsAt, t }: { endsAt: string; t: T }) {
   const end = useMemo(() => new Date(endsAt.endsWith('Z') || endsAt.includes('+') ? endsAt : endsAt + 'Z').getTime(), [endsAt])
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
@@ -371,7 +407,7 @@ function Countdown({ endsAt }: { endsAt: string }) {
   const s = Math.floor((ms % 60_000) / 1000)
   return (
     <div className="mt-3 flex items-center justify-between text-xs bg-white p-2.5 rounded-lg border border-slate-200">
-      <span className="font-medium text-slate-500">{ms ? 'Reservations close in' : 'Reservations closed'}</span>
+      <span className="font-medium text-slate-500">{ms ? t('closesIn') : t('closed')}</span>
       {ms > 0 && (
         <span className="font-mono font-bold text-slate-900 tabular-nums">
           {d > 0 && `${d}d `}{String(h).padStart(2, '0')}h {String(m).padStart(2, '0')}m {String(s).padStart(2, '0')}s
@@ -389,8 +425,9 @@ function GroupRows(p: {
   pasteText: string
   setPasteText: (s: string) => void
   spotsLeft: number
+  t: T
 }) {
-  const { rows, setRows } = p
+  const { rows, setRows, t } = p
   const valid = rows.filter((r) => r.name.trim())
   const update = (i: number, patch: Partial<GroupRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))
   const importPaste = () => {
@@ -405,9 +442,9 @@ function GroupRows(p: {
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-bold text-slate-700">One row per person</span>
+        <span className="text-xs font-bold text-slate-700">{t('onePerRow')}</span>
         <button type="button" onClick={() => p.setPasteOpen(!p.pasteOpen)} className="text-[11px] font-bold text-[#0077b6] underline">
-          {p.pasteOpen ? 'Close' : 'Paste a list'}
+          {p.pasteOpen ? t('close') : t('pasteList')}
         </button>
       </div>
       {p.pasteOpen && (
@@ -416,8 +453,8 @@ function GroupRows(p: {
             placeholder={'Aman, L\nPriya - S\nRahul M\nSneha (XL)'}
             className="w-full text-xs font-mono p-2 border border-slate-300 rounded-md outline-none focus:ring-2 focus:ring-[#00b9f5]" />
           <div className="flex items-center justify-between">
-            <span className="text-[10px] text-slate-500">Lines without a size get M. You can edit after.</span>
-            <button type="button" onClick={importPaste} className="text-xs font-bold bg-slate-900 text-white px-3 py-1.5 rounded-md">Add rows</button>
+            <span className="text-[10px] text-slate-500">{t('pasteHint')}</span>
+            <button type="button" onClick={importPaste} className="text-xs font-bold bg-slate-900 text-white px-3 py-1.5 rounded-md">{t('addRows')}</button>
           </div>
         </div>
       )}
@@ -438,42 +475,43 @@ function GroupRows(p: {
       </div>
       <button type="button" onClick={() => setRows([...rows, { name: '', size: rows[rows.length - 1]?.size || 'M' }])}
         className="w-full py-2 text-xs font-bold border border-dashed border-slate-300 rounded-lg text-slate-600 hover:bg-slate-50">
-        + Add person
+        {t('addPerson')}
       </button>
       <div className={`text-[11px] font-semibold ${over ? 'text-red-700' : 'text-slate-500'}`}>
-        {valid.length} people · {sizeSummary(countSizes(valid)) || 'no sizes yet'}
-        {over && ` · only ${p.spotsLeft} spots left`}
+        {t('people', { n: valid.length })} · {sizeSummary(countSizes(valid)) || '–'}
+        {over && ` · ${t('onlySpots', { n: p.spotsLeft })}`}
       </div>
     </div>
   )
 }
 
-function Confirmation({ reservation: r, campaign, merchantName, onAnother }: {
+function Confirmation({ reservation: r, campaign, merchantName, onAnother, t }: {
   reservation: ReservationResult
   campaign: PublicCampaign
   merchantName: string
   onAnother: () => void
+  t: T
 }) {
   const orderValue = r.units_reserved * campaign.target_price_paise
   return (
     <div className="p-5 space-y-4 border-b border-slate-100">
       <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-center">
         <div className="text-3xl" aria-hidden>✅</div>
-        <div className="font-black text-lg text-emerald-900 mt-1">Reservation confirmed!</div>
-        <div className="text-xs text-emerald-800">Advance token received (demo payment).</div>
+        <div className="font-black text-lg text-emerald-900 mt-1">{t('confirmed')}</div>
+        <div className="text-xs text-emerald-800">{t('tokenReceived')}</div>
       </div>
       <div className="bg-white border border-slate-200 rounded-xl p-4 text-xs space-y-1.5">
-        <Row k="Reservation code" v={r.voucher_code} strong mono />
-        <Row k="Name" v={r.customer_name} />
-        <Row k="Pieces" v={`${r.units_reserved}${r.sizes ? ` (${sizeSummary(r.sizes)})` : ''}`} />
-        <Row k="Token paid" v={rupees(r.deposit_paid_paise)} />
-        <Row k="Balance at pickup" v={rupees(Math.max(0, orderValue - r.deposit_paid_paise))} strong />
+        <Row k={t('code')} v={r.voucher_code} strong mono />
+        <Row k={t('name')} v={r.customer_name} />
+        <Row k={t('pieces')} v={`${r.units_reserved}${r.sizes ? ` (${sizeSummary(r.sizes)})` : ''}`} />
+        <Row k={t('tokenPaid')} v={rupees(r.deposit_paid_paise)} />
+        <Row k={t('balance')} v={rupees(Math.max(0, orderValue - r.deposit_paid_paise))} strong />
       </div>
       <p className="text-[11px] text-slate-500 leading-snug">
-        Show this code at {merchantName}. If the batch doesn't go ahead, your token is refunded.
+        {t('showCode', { shop: merchantName })}
       </p>
       <button onClick={onAnother} className="w-full py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50">
-        Make another booking
+        {t('another')}
       </button>
     </div>
   )

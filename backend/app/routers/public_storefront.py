@@ -73,6 +73,7 @@ def get_public_campaign(
         ends_at=campaign.ends_at,
         is_active=is_active,
         merchant_name=campaign.merchant.name if campaign.merchant else None,
+        copy_hi=campaign.copy_hi if settings.FEATURE_HINDI else None,
     )
 
 

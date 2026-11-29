@@ -95,6 +95,10 @@ class Campaign(Base):
     sku = Column(String(100), nullable=True)
     marketing_copy = Column(Text, nullable=True)
     terms = Column(Text, nullable=True)
+    # Hindi copy translated ONCE (at publish) and stored: {title, item_name, description, marketing_copy, terms}.
+    # Prices are never taken from here; the storefront renders them from the paise fields.
+    copy_hi = Column(JSON, nullable=True)
+    copy_hi_source = Column(String(20), nullable=True)  # "ai" | "template" | "stored"
     version = Column(Integer, default=1, nullable=False)
     state = Column(String(50), default="DRAFT", nullable=False)  # DRAFT, PROPOSED, APPROVED, ACTIVE, PAUSED, COMPLETED
 

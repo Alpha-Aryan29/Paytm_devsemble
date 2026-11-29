@@ -72,6 +72,24 @@ def _size_pool() -> list:
     return out
 
 
+# Stored Hindi storefront copy for the demo campaign (hand-written; numbers match the paise fields).
+DEMO_COPY_HI = {
+    "title": "कॉलेज फेस्ट 2026 टी-शर्ट",
+    "item_name": "ब्लैक कॉटन फेस्ट टी (180 GSM)",
+    "description": "100% कॉम्बेड कॉटन, 180 GSM, ब्लैक, आगे और पीछे ऑफिशियल फेस्ट प्रिंट के साथ।",
+    "marketing_copy": (
+        "ऑफिशियल फेस्ट टी सिर्फ ₹499 में। ₹50 का एडवांस टोकन देकर अभी अपना साइज़ रिज़र्व करें। "
+        "काफ़ी ऑर्डर कन्फर्म होने पर ही छपाई शुरू होगी।"
+    ),
+    "terms": (
+        "1. साइज़ रिज़र्व करने के लिए अभी ₹50 का एडवांस टोकन दें। बाकी पैसे पिकअप पर।\n"
+        "2. बैच कन्फर्म होने पर ही छपाई शुरू होगी। अगर बैच नहीं बना, तो पूरा टोकन वापस।\n"
+        "3. साइज़: S, M, L, XL, XXL।\n"
+        "4. Sharma Print Studio के काउंटर पर अपना रिज़र्वेशन कोड दिखाएँ।"
+    ),
+}
+
+
 def seed_demo(db: Session, now: Optional[datetime] = None) -> Campaign:
     """Insert the full demo state into an EMPTY schema. Returns the demo campaign."""
     now = now or datetime.now(timezone.utc)
@@ -159,6 +177,8 @@ def seed_demo(db: Session, now: Optional[datetime] = None) -> Campaign:
         reserved_units=SEED_RESERVED_UNITS,
         production_days=1,
         costs_verified=True,
+        copy_hi=DEMO_COPY_HI,
+        copy_hi_source="stored",
         starts_at=now - timedelta(days=2),
         ends_at=now + timedelta(days=5),
     )

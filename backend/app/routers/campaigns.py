@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 from app.ai.copy import generate_campaign_copy
 from app.ai.supplier_copy import polish_supplier_message
+from app.ai.translate import translate_campaign_copy
 from app.config import settings
 from app.engine.economics import contribution_report
 from app.services.share_kit import share_messages, storefront_url, valid_origin
@@ -368,6 +369,13 @@ def publish_campaign(
             detail="Cannot publish: price must be higher than variable cost.",
         )
 
+    # Translate the approved copy to Hindi once, at publish. Never blocks publishing.
+    if settings.FEATURE_HINDI and not campaign.copy_hi:
+        try:
+            _store_hindi_copy(campaign, merchant)
+        except Exception:  # pragma: no cover - translation must never stop a publish
+            pass
+
     try:
         if campaign.state in (CampaignState.DRAFT.value, CampaignState.PAUSED.value):
             transition_campaign(campaign, CampaignState.VALIDATING, reservations, merchant)
@@ -645,3 +653,39 @@ def get_share_kit(
         spots_left=spots_left,
         ends_at=campaign.ends_at,
     )
+
+
+def _store_hindi_copy(campaign: Campaign, merchant: Merchant) -> None:
+    source = {
+        "title": campaign.title,
+        "item_name": campaign.item_name,
+        "description": campaign.description,
+        "marketing_copy": campaign.marketing_copy,
+        "terms": campaign.terms,
+    }
+    copy_hi, origin = translate_campaign_copy(
+        source, campaign.target_price_paise, campaign.voucher_deposit_paise, merchant.name
+    )
+    campaign.copy_hi = copy_hi
+    campaign.copy_hi_source = origin
+
+
+@router.post("/{campaign_id}/translate", response_model=CampaignResponse)
+def translate_campaign(
+    campaign_id: int,
+    merchant_id: Optional[int] = Query(None),
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
+    db: Session = Depends(get_db),
+):
+    """(Re)generate and store the Hindi storefront copy. Gemini if available, else templates."""
+    if not settings.FEATURE_HINDI:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Hindi storefront is switched off.")
+    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
+    if not campaign:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
+    _verify_merchant_ownership(db, campaign, resolve_merchant_id(x_merchant_id, merchant_id))
+    merchant = db.query(Merchant).filter(Merchant.id == campaign.merchant_id).first()
+    _store_hindi_copy(campaign, merchant)
+    db.commit()
+    db.refresh(campaign)
+    return campaign
