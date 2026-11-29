@@ -1,7 +1,8 @@
-from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import List, Optional
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.auth import resolve_merchant_id
 from app.database import get_db
 from app.models.entities import DemandSignal, Merchant, Opportunity as DBOpportunity
 from app.ai.discover import discover_opportunities
@@ -18,6 +19,7 @@ router = APIRouter(prefix="/api/opportunities", tags=["Opportunities"])
 @router.post("/generate", response_model=GenerateOpportunitiesResponse)
 def generate_opportunities(
     payload: GenerateOpportunitiesRequest,
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
     db: Session = Depends(get_db),
 ):
     """Generate, cluster, validate, and rank merchant growth opportunities from customer enquiries.
@@ -27,6 +29,7 @@ def generate_opportunities(
     Hard Rule #5: Multi-tenant merchant isolation.
     """
     # Verify merchant ownership and existence (Hard Rule #5)
+    resolve_merchant_id(x_merchant_id, payload.merchant_id)
     merchant = db.query(Merchant).filter(Merchant.id == payload.merchant_id).first()
     if not merchant:
         raise HTTPException(
@@ -115,10 +118,12 @@ def generate_opportunities(
 
 @router.get("")
 def list_opportunities(
-    merchant_id: int,
+    merchant_id: Optional[int] = None,
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
     db: Session = Depends(get_db),
 ):
     """List all saved opportunities for a merchant."""
+    merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     opps = (
         db.query(DBOpportunity)
         .filter(DBOpportunity.merchant_id == merchant_id)
@@ -145,20 +150,19 @@ def list_opportunities(
 
 @router.get("/signals")
 def get_demand_signals(
-    ids: str = None,
-    merchant_id: int = None,
+    ids: Optional[str] = None,
+    merchant_id: Optional[int] = None,
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
     db: Session = Depends(get_db),
 ):
-    """Retrieve demand signals for the evidence drawer."""
-    query = db.query(DemandSignal)
+    """Retrieve demand signals for the evidence drawer (own + shared synthetic pool only)."""
+    merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
+    query = db.query(DemandSignal).filter(
+        (DemandSignal.merchant_id == merchant_id) | (DemandSignal.merchant_id.is_(None))
+    )
     if ids:
         id_list = [int(i.strip()) for i in ids.split(",") if i.strip().isdigit()]
         query = query.filter(DemandSignal.id.in_(id_list))
-    elif merchant_id:
-        query = query.filter(
-            (DemandSignal.merchant_id == merchant_id)
-            | (DemandSignal.merchant_id.is_(None))
-        )
     signals = query.all()
 
     return [

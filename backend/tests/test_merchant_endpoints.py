@@ -158,7 +158,7 @@ def test_update_campaign_parameters_bumps_version_and_invalidates_approval(clien
 
 
 def test_evidence_drawer_signals_endpoint(client):
-    res = client.get("/api/opportunities/signals?ids=1")
+    res = client.get("/api/opportunities/signals?ids=1", headers={"X-Merchant-Id": "1"})
     assert res.status_code == 200
     signals = res.json()
     assert len(signals) == 1

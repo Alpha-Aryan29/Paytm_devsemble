@@ -334,7 +334,9 @@ export default function MerchantApp() {
     setLoadingEvidence(true)
     try {
       const idQuery = opp.evidence_signal_ids.join(',')
-      const res = await fetch(`${API_BASE}/api/opportunities/signals?ids=${idQuery}`)
+      const res = await fetch(`${API_BASE}/api/opportunities/signals?ids=${idQuery}`, {
+        headers: { 'X-Merchant-Id': String(merchant?.id ?? '') },
+      })
       if (res.ok) {
         const data = await res.json()
         setEvidenceSignals(data)

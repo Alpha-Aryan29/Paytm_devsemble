@@ -5,6 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app.auth import resolve_merchant_id
 from app.database import get_db
 from app.models.entities import Campaign, LaunchPlan, Merchant, Opportunity, Reservation
 from app.ai.copy import generate_campaign_copy
@@ -34,10 +35,10 @@ def _slugify(text: str) -> str:
 def _verify_merchant_ownership(
     db: Session,
     campaign: Campaign,
-    merchant_id: Optional[int],
+    merchant_id: int,
 ) -> None:
     """Hard Rule #5: Every merchant endpoint must enforce ownership (merchant A cannot access merchant B)."""
-    if merchant_id is not None and campaign.merchant_id != merchant_id:
+    if campaign.merchant_id != merchant_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Forbidden: You do not own campaign {campaign.id}.",
@@ -55,12 +56,7 @@ def create_campaign_draft(
     Hard Rule #1: All money stored/computed as integer paise.
     Hard Rule #5: Merchant ownership strictly enforced.
     """
-    effective_merchant_id = x_merchant_id or payload.merchant_id
-    if payload.merchant_id != effective_merchant_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden: Merchant ID mismatch.",
-        )
+    resolve_merchant_id(x_merchant_id, payload.merchant_id)
 
     merchant = db.query(Merchant).filter(Merchant.id == payload.merchant_id).first()
     if not merchant:
@@ -153,9 +149,7 @@ def list_campaigns(
     db: Session = Depends(get_db),
 ):
     """List all campaigns belonging to the merchant."""
-    eff_merchant_id = x_merchant_id or merchant_id
-    if not eff_merchant_id:
-        return db.query(Campaign).all()
+    eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     return db.query(Campaign).filter(Campaign.merchant_id == eff_merchant_id).all()
 
 
@@ -170,7 +164,7 @@ def get_campaign(
     campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
     if not campaign:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
-    eff_merchant_id = x_merchant_id or merchant_id
+    eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     _verify_merchant_ownership(db, campaign, eff_merchant_id)
     return campaign
 
@@ -190,7 +184,7 @@ def update_campaign_parameters(
     campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
     if not campaign:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
-    eff_merchant_id = x_merchant_id or merchant_id
+    eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     _verify_merchant_ownership(db, campaign, eff_merchant_id)
 
     from app.engine.readiness import edit_campaign_parameters
@@ -221,7 +215,7 @@ def list_campaign_reservations(
     campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
     if not campaign:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
-    eff_merchant_id = x_merchant_id or merchant_id
+    eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     _verify_merchant_ownership(db, campaign, eff_merchant_id)
 
     reservations = (
@@ -265,7 +259,7 @@ def get_campaign_readiness(
     if not campaign:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
 
-    eff_merchant_id = x_merchant_id or merchant_id
+    eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     _verify_merchant_ownership(db, campaign, eff_merchant_id)
 
     merchant = db.query(Merchant).filter(Merchant.id == campaign.merchant_id).first()
@@ -321,7 +315,7 @@ def publish_campaign(
     if not campaign:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
 
-    eff_merchant_id = x_merchant_id or merchant_id
+    eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     _verify_merchant_ownership(db, campaign, eff_merchant_id)
 
     merchant = db.query(Merchant).filter(Merchant.id == campaign.merchant_id).first()
@@ -360,7 +354,7 @@ def launch_campaign(
     if not campaign:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
 
-    eff_merchant_id = x_merchant_id or merchant_id
+    eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     _verify_merchant_ownership(db, campaign, eff_merchant_id)
 
     merchant = db.query(Merchant).filter(Merchant.id == campaign.merchant_id).first()
@@ -449,7 +443,7 @@ def cancel_reservation(
     if not campaign:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
 
-    eff_merchant_id = x_merchant_id or merchant_id
+    eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     _verify_merchant_ownership(db, campaign, eff_merchant_id)
 
     reservation = (
