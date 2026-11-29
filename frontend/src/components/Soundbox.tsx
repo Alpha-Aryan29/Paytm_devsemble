@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion, type PanInfo } from 'motion/react'
 import { rupees } from '../lib/api'
 import type { Campaign, Reservation } from '../lib/types'
+import { SegmentedControl, SPRING_MOMENTUM, projectMomentum } from './FluidUI'
 
 type Lang = 'hi' | 'en'
 
@@ -47,7 +49,7 @@ export function announcement(lang: Lang, units: number, orderValuePaise: number,
 
 /**
  * Paytm-Soundbox-style alert: when a newly PAID reservation appears in the live data,
- * play a ding, speak the booking (speechSynthesis) and show a toast.
+ * play a ding, speak the booking (speechSynthesis) and show a toast on the same beat.
  * Browsers block audio until the user interacts, hence the explicit "Enable sound" step.
  */
 /** reservations: the list fetched for this campaign, or null while it is still loading/switching. */
@@ -119,12 +121,16 @@ export function useSoundbox(campaign: Campaign | null, reservations: Reservation
     fresh.forEach((r, i) => {
       const value = r.units_reserved * campaign.target_price_paise
       const a = announcement(lang, r.units_reserved, value, itemWord)
-      pushToast(a.text, `${r.customer_name} · token ${rupees(r.deposit_paid_paise)} paid`)
+      const body = `${r.customer_name} · token ${rupees(r.deposit_paid_paise)} paid`
       if (soundOn && !muted) {
+        // Trigger toast and chime on the same beat so visual and audio arrive in harmony
         window.setTimeout(() => {
+          pushToast(a.text, body)
           ding()
           window.setTimeout(() => speak(a.speech), 450)
         }, i * 3500)
+      } else {
+        pushToast(a.text, body)
       }
     })
   }, [reservations, campaign, enabledByFlag, soundOn, muted, lang, ding, speak])
@@ -171,7 +177,7 @@ export function SoundboxControls({ sb }: { sb: SoundboxState }) {
     return (
       <button
         onClick={sb.enableSound}
-        className="text-xs font-bold bg-slate-900 text-white px-3 py-1.5 rounded-lg hover:bg-slate-700"
+        className="tactile text-xs font-bold bg-slate-900 text-white px-3 py-1.5 rounded-xl hover:bg-slate-800 shadow-sm"
         title="Browsers only allow sound after you click once"
       >
         🔊 Enable sound
@@ -179,26 +185,32 @@ export function SoundboxControls({ sb }: { sb: SoundboxState }) {
     )
   }
   return (
-    <div className="flex items-center gap-1 bg-slate-100 rounded-lg p-0.5 text-xs font-bold">
+    <div className="flex items-center gap-1 bg-slate-200/75 rounded-xl p-1 text-xs font-bold">
       <button
         onClick={() => sb.setMuted(!sb.muted)}
         aria-pressed={sb.muted}
-        className={`px-2 py-1 rounded-md ${sb.muted ? 'text-slate-400' : 'bg-white shadow-sm text-slate-900'}`}
+        className={`tactile px-2 py-1 rounded-lg ${sb.muted ? 'text-slate-400' : 'bg-white shadow-sm text-slate-900'}`}
         title={sb.muted ? 'Unmute soundbox' : 'Mute soundbox'}
       >
         {sb.muted ? '🔇' : '🔊'}
       </button>
-      {(['hi', 'en'] as const).map((l) => (
-        <button
-          key={l}
-          onClick={() => sb.setLang(l)}
-          aria-pressed={sb.lang === l}
-          className={`px-2 py-1 rounded-md ${sb.lang === l ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'}`}
-        >
-          {l === 'hi' ? 'हिं' : 'EN'}
-        </button>
-      ))}
-      <button onClick={sb.test} className="px-2 py-1 rounded-md text-slate-500 hover:text-slate-900" title="Play a test alert">
+      <SegmentedControl
+        layoutId="soundbox-lang"
+        ariaLabel="Soundbox language"
+        value={sb.lang}
+        onChange={sb.setLang}
+        size="sm"
+        bare
+        options={[
+          { value: 'hi', label: 'हिं' },
+          { value: 'en', label: 'EN' },
+        ]}
+      />
+      <button
+        onClick={sb.test}
+        className="tactile px-2 py-1 rounded-lg text-[11px] text-slate-600 hover:text-slate-950 hover:bg-white/60"
+        title="Play a test alert"
+      >
         Test
       </button>
     </div>
@@ -206,22 +218,47 @@ export function SoundboxControls({ sb }: { sb: SoundboxState }) {
 }
 
 export function SoundboxToasts({ sb }: { sb: SoundboxState }) {
+  const onToastDragEnd = (id: number, _: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+    const projected = info.offset.x + projectMomentum(info.velocity.x, 0.985)
+    if (Math.abs(projected) > 100 || Math.abs(info.offset.x) > 75) {
+      sb.dismiss(id)
+    }
+  }
+
   return (
-    <div className="fixed top-20 right-4 left-4 sm:left-auto z-50 space-y-2 sm:w-80" aria-live="polite">
-      {sb.toasts.map((t) => (
-        <div key={t.id} className="bg-slate-900 text-white rounded-xl shadow-2xl px-4 py-3 flex items-start gap-3">
-          <span className="text-xl" aria-hidden>
-            🔔
-          </span>
-          <div className="flex-1 min-w-0">
-            <div className="font-black text-sm">{t.title}</div>
-            <div className="text-[11px] text-slate-300 truncate">{t.body}</div>
-          </div>
-          <button onClick={() => sb.dismiss(t.id)} className="text-slate-400 hover:text-white" aria-label="Dismiss">
-            ×
-          </button>
-        </div>
-      ))}
+    <div className="fixed top-20 right-4 left-4 sm:left-auto z-50 space-y-2.5 sm:w-80 pointer-events-none" aria-live="polite">
+      <AnimatePresence initial={false}>
+        {sb.toasts.map((t) => (
+          <motion.div
+            key={t.id}
+            layout
+            initial={{ opacity: 0, y: -14, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, x: 90, scale: 0.94, transition: { duration: 0.18, ease: 'easeOut' } }}
+            transition={SPRING_MOMENTUM}
+            drag="x"
+            dragConstraints={{ left: -40, right: 200 }}
+            dragElastic={0.4}
+            onDragEnd={(e, info) => onToastDragEnd(t.id, e, info)}
+            className="pointer-events-auto glass-toast text-white rounded-2xl px-4 py-3 flex items-start gap-3 cursor-grab active:cursor-grabbing"
+          >
+            <span className="text-xl shrink-0 mt-0.5" aria-hidden>
+              🔔
+            </span>
+            <div className="flex-1 min-w-0">
+              <div className="font-extrabold text-sm tracking-tight">{t.title}</div>
+              <div className="text-[11px] text-slate-300 truncate mt-0.5">{t.body}</div>
+            </div>
+            <button
+              onClick={() => sb.dismiss(t.id)}
+              className="tactile text-slate-400 hover:text-white text-base leading-none px-1"
+              aria-label="Dismiss"
+            >
+              ×
+            </button>
+          </motion.div>
+        ))}
+      </AnimatePresence>
     </div>
   )
 }

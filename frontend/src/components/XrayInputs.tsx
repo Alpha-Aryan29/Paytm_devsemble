@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import { api } from '../lib/api'
+import { SPRING_CRISP } from './FluidUI'
 
 interface ImportedSignal {
   id: number
@@ -125,26 +127,30 @@ export default function XrayInputs({ merchantId, whatsappEnabled, voiceEnabled, 
     }
   }
 
-  const btn = 'px-3 py-2 rounded-lg text-xs font-bold border transition-all disabled:opacity-50'
+  const btn = 'tactile px-3 py-2 rounded-xl text-xs font-bold border disabled:opacity-50'
 
   return (
-    <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+    <div className="surface-card p-5 rounded-2xl space-y-4">
       <div>
-        <h3 className="font-black text-base text-slate-950">Add enquiries</h3>
-        <p className="text-xs text-slate-500">Bring in WhatsApp chats and voice notes. X-RAY re-ranks opportunities and links every new message as evidence.</p>
+        <h3 className="type-heading font-black text-base text-slate-950">Add enquiries</h3>
+        <p className="text-xs text-slate-500 mt-0.5">
+          Bring in WhatsApp chats and voice notes. X-RAY re-ranks opportunities and links every new message as evidence.
+        </p>
       </div>
 
-      <div className="grid sm:grid-cols-2 gap-3">
+      <div className="grid sm:grid-cols-2 gap-3.5">
         {whatsappEnabled && (
-          <div className="border border-slate-200 rounded-xl p-3 space-y-2">
-            <div className="text-xs font-black text-slate-800">💬 WhatsApp chat</div>
-            <p className="text-[11px] text-slate-500">In WhatsApp: chat › More › Export chat › Without media. Upload the .txt here.</p>
+          <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5 space-y-2.5">
+            <div className="text-xs font-extrabold text-slate-900">💬 WhatsApp chat</div>
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              In WhatsApp: chat › More › Export chat › Without media. Upload the .txt here.
+            </p>
             <div className="flex flex-wrap gap-2">
-              <label className={`${btn} bg-slate-900 text-white border-slate-900 cursor-pointer ${busy ? 'pointer-events-none opacity-50' : ''}`}>
+              <label className={`${btn} bg-slate-900 text-white border-slate-900 hover:bg-slate-800 cursor-pointer ${busy ? 'pointer-events-none opacity-50' : ''}`}>
                 Upload .txt
                 <input type="file" accept=".txt,text/plain" className="hidden" onChange={(e) => { onChatFile(e.target.files?.[0]); e.target.value = '' }} />
               </label>
-              <button disabled={!!busy} onClick={() => importWhatsApp({ use_demo: true })} className={`${btn} bg-white border-slate-300 text-slate-700 hover:bg-slate-50`}>
+              <button disabled={!!busy} onClick={() => importWhatsApp({ use_demo: true })} className={`${btn} bg-white border-slate-300/90 text-slate-700 hover:bg-slate-50`}>
                 {busy === 'whatsapp' ? 'Importing…' : 'Use sample chat'}
               </button>
             </div>
@@ -152,25 +158,27 @@ export default function XrayInputs({ merchantId, whatsappEnabled, voiceEnabled, 
         )}
 
         {voiceEnabled && (
-          <div className="border border-slate-200 rounded-xl p-3 space-y-2">
-            <div className="text-xs font-black text-slate-800 flex items-center justify-between">
+          <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5 space-y-2.5">
+            <div className="text-xs font-extrabold text-slate-900 flex items-center justify-between gap-2">
               <span>🎙️ Voice note</span>
-              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${aiAvailable ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${aiAvailable ? 'bg-emerald-100/80 text-emerald-800' : 'bg-amber-100/80 text-amber-900'}`}>
                 {aiAvailable ? 'AI transcription on' : 'Offline: demo transcript'}
               </span>
             </div>
-            <p className="text-[11px] text-slate-500">Hindi, Hinglish or English. Each request in the note becomes a demand signal.</p>
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              Hindi, Hinglish or English. Each request in the note becomes a demand signal.
+            </p>
             <div className="flex flex-wrap gap-2">
               {!recording ? (
                 <button disabled={!!busy} onClick={startRecording} className={`${btn} bg-red-600 text-white border-red-600 hover:bg-red-700`}>● Record</button>
               ) : (
-                <button onClick={stopRecording} className={`${btn} bg-red-50 text-red-700 border-red-300 animate-pulse`}>■ Stop · {seconds}s</button>
+                <button onClick={stopRecording} className={`${btn} bg-red-50 text-red-700 border-red-300 animate-pulse tabular-nums`}>■ Stop · {seconds}s</button>
               )}
-              <label className={`${btn} bg-white border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer ${busy || recording ? 'pointer-events-none opacity-50' : ''}`}>
+              <label className={`${btn} bg-white border-slate-300/90 text-slate-700 hover:bg-slate-50 cursor-pointer ${busy || recording ? 'pointer-events-none opacity-50' : ''}`}>
                 Upload audio
                 <input type="file" accept="audio/*" className="hidden" onChange={(e) => { onAudioFile(e.target.files?.[0]); e.target.value = '' }} />
               </label>
-              <button disabled={!!busy || recording} onClick={() => importVoice({ use_demo: true })} className={`${btn} bg-white border-slate-300 text-slate-700 hover:bg-slate-50`}>
+              <button disabled={!!busy || recording} onClick={() => importVoice({ use_demo: true })} className={`${btn} bg-white border-slate-300/90 text-slate-700 hover:bg-slate-50`}>
                 {busy === 'voice' ? 'Transcribing…' : 'Demo voice note'}
               </button>
             </div>
@@ -178,30 +186,51 @@ export default function XrayInputs({ merchantId, whatsappEnabled, voiceEnabled, 
         )}
       </div>
 
-      {error && <div className="bg-red-50 border border-red-200 text-red-800 text-xs font-semibold p-3 rounded-lg">{error}</div>}
+      <AnimatePresence>
+        {error && (
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={SPRING_CRISP}
+            className="bg-red-50 border border-red-200 text-red-800 text-xs font-semibold p-3 rounded-xl"
+          >
+            {error}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {last && (
-        <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 space-y-2 text-xs">
-          <div className="font-bold text-sky-950">
-            {last.created.length} new signal{last.created.length === 1 ? '' : 's'} from {last.source === 'voice' ? 'the voice note' : 'WhatsApp'}
-            {last.skipped_duplicates > 0 && <span className="font-normal text-sky-800"> · {last.skipped_duplicates} already imported</span>}
-          </div>
-          {last.note && <div className="text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">{last.note}</div>}
-          {last.transcript && (
-            <div className="text-slate-700 italic leading-relaxed">“{last.transcript}”</div>
-          )}
-          {last.created.length > 0 && (
-            <ul className="space-y-1 max-h-40 overflow-y-auto">
-              {last.created.map((s) => (
-                <li key={s.id} className="flex gap-2">
-                  <span className="font-mono text-[10px] text-slate-400 shrink-0">#{s.id}</span>
-                  <span className="text-slate-800">{s.raw_text}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      <AnimatePresence>
+        {last && (
+          <motion.div
+            key={`${last.source}-${last.created.length}-${last.messages_found}`}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={SPRING_CRISP}
+            className="bg-sky-50/80 border border-sky-200/80 rounded-xl p-3.5 space-y-2 text-xs"
+          >
+            <div className="font-bold text-sky-950">
+              {last.created.length} new signal{last.created.length === 1 ? '' : 's'} from {last.source === 'voice' ? 'the voice note' : 'WhatsApp'}
+              {last.skipped_duplicates > 0 && <span className="font-normal text-sky-800"> · {last.skipped_duplicates} already imported</span>}
+            </div>
+            {last.note && <div className="text-amber-900 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-1.5">{last.note}</div>}
+            {last.transcript && (
+              <div className="text-slate-700 italic leading-relaxed">“{last.transcript}”</div>
+            )}
+            {last.created.length > 0 && (
+              <ul className="space-y-1 max-h-40 overflow-y-auto">
+                {last.created.map((s) => (
+                  <li key={s.id} className="flex gap-2">
+                    <span className="font-mono text-[10px] text-slate-400 shrink-0 tabular-nums">#{s.id}</span>
+                    <span className="text-slate-800">{s.raw_text}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

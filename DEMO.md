@@ -56,6 +56,18 @@ Remove it after the event with `Remove-NetFirewallRule -DisplayName "Mitra demo"
 
 **One-line close:** "Customers asked, Mitra listened, students pre-paid, the gate kept it safe. Then we printed."
 
+### Optional beats (if a judge asks, ~20 s each)
+
+- **"What if nobody books?"** Launch gate tab → *Demo tools: auto-refund guarantee* → **Simulate deadline now**
+  (only on a campaign whose gate is failing). Every paid token is refunded through the mock adapter and the
+  storefront shows "This batch did not go ahead". The storefront also shows the 🛡️ 100% auto-refund badge.
+  Reset the demo afterwards.
+- **"What if the shop can't afford the batch?"** Launch gate tab → campaign picker → **Winter Hoodie Pre-order**.
+  40 paid, but cash needed ₹26,000 vs ₹20,000 budget. The *Paytm Merchant Finance · demo* card offers exactly
+  ₹6,000 (limit 35% of the ₹35,960 paid order value). **Accept** → cash gate turns green. Labelled demo; no lending API.
+- **"Is one loud customer inflating demand?"** Opportunity cards show "N messages from M customers" (senders are
+  stored only as a hash) and "Close bookings by 08 Dec" worked back from the event date in the enquiries.
+
 ---
 
 ## If something goes wrong live
@@ -82,6 +94,10 @@ Remove it after the event with `Remove-NetFirewallRule -DisplayName "Mitra demo"
 | `FEATURE_SHARE_KIT` | Share message, QR and poster |
 | `FEATURE_SUPPLIER_MESSAGE` | Supplier order message after launch |
 | `FEATURE_HINDI` | English/हिंदी switch on the storefront |
+| `FEATURE_AUTO_REFUND` | Deadline auto-refund, refund badge and *Simulate deadline* tool |
+| `FEATURE_WORKING_CAPITAL` | Demo working-capital card on the cash gate |
+| `FEATURE_SENDER_DEDUP` | "N messages from M customers" (hashed senders) |
+| `FEATURE_EVENT_DATE` | Event date + suggested booking cutoff on opportunities |
 | `AI_ENABLED` | All Gemini calls (deterministic fallbacks everywhere) |
 
 ## Notes for judges' questions

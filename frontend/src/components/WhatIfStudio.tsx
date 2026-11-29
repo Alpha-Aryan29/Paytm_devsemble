@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import { api, rupees } from '../lib/api'
 import type { Campaign, CampaignPatch } from '../lib/types'
+import { SPRING_CRISP } from './FluidUI'
 
 interface CurvePoint {
   reserved_units: number
@@ -46,7 +48,7 @@ export default function WhatIfStudio({ campaign, busy, onSave }: Props) {
   const reserved = campaign.reserved_units
   const curveMax = Math.max(80, campaign.max_units, reserved)
 
-  // Debounced simulate call; aborts stale requests so fast slider drags never show old numbers.
+  // Fast debounced simulate call; aborts stale requests so fast slider drags never show old numbers.
   const ctrl = useRef<AbortController | null>(null)
   useEffect(() => {
     if (price <= cost) {
@@ -75,7 +77,7 @@ export default function WhatIfStudio({ campaign, busy, onSave }: Props) {
       } catch (e: any) {
         if (e.name !== 'AbortError') setError(e.message)
       }
-    }, 250)
+    }, 120)
     return () => window.clearTimeout(t)
   }, [price, cost, fixed, cancel, reserved, curveMax])
 
@@ -88,10 +90,10 @@ export default function WhatIfStudio({ campaign, busy, onSave }: Props) {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <div className="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-5">
+      <div className="lg:col-span-5 surface-card rounded-2xl p-5 sm:p-6 space-y-5">
         <div>
-          <h3 className="font-black text-base text-slate-950">What-if</h3>
-          <p className="text-xs text-slate-500">
+          <h3 className="type-heading font-black text-base text-slate-950">What-if</h3>
+          <p className="text-xs text-slate-500 mt-0.5">
             {campaign.title} · v{campaign.version}. Drag to explore. Nothing changes until you save.
           </p>
         </div>
@@ -99,11 +101,11 @@ export default function WhatIfStudio({ campaign, busy, onSave }: Props) {
         <Slider label="Variable cost (blank + print)" value={cost} min={50} max={700} step={1} fmt={(v) => `₹${v}`} onChange={setCost} />
         <Slider label="Fixed cost (screens, setup)" value={fixed} min={0} max={20000} step={100} fmt={(v) => `₹${v.toLocaleString('en-IN')}`} onChange={setFixed} />
         <Slider label="Expected cancellations" value={cancel} min={0} max={50} step={1} fmt={(v) => `${v}%`} onChange={setCancel} />
-        <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-          <input type="checkbox" checked={verified} onChange={(e) => setVerified(e.target.checked)} className="accent-[#00b9f5]" />
+        <label className="flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer py-1">
+          <input type="checkbox" checked={verified} onChange={(e) => setVerified(e.target.checked)} className="h-4 w-4 accent-[#00b9f5] rounded" />
           I've checked these costs with my supplier
         </label>
-        <div className="flex items-center gap-3 pt-2 border-t border-slate-100">
+        <div className="flex items-center gap-3 pt-3 border-t border-slate-100">
           <button
             disabled={!dirty || !!busy || price <= cost}
             onClick={() =>
@@ -112,11 +114,11 @@ export default function WhatIfStudio({ campaign, busy, onSave }: Props) {
                 'Pricing saved',
               )
             }
-            className="px-4 py-2 rounded-xl bg-[#00b9f5] text-slate-950 font-bold text-xs hover:bg-[#00a3d9] disabled:bg-slate-200 disabled:text-slate-400"
+            className="tactile px-4 py-2.5 rounded-xl btn-primary font-bold text-xs shadow-sm"
           >
             {busy === 'save' ? 'Saving…' : 'Save to campaign'}
           </button>
-          <span className="text-[11px] text-slate-400">
+          <span className="text-[11px] text-slate-400 leading-snug">
             {dirty ? 'Saving creates a new version and re-runs the launch gate.' : 'Matches the saved campaign.'}
           </span>
         </div>
@@ -124,7 +126,19 @@ export default function WhatIfStudio({ campaign, busy, onSave }: Props) {
       </div>
 
       <div className="lg:col-span-7 space-y-4">
-        {error && <div className="bg-red-50 border border-red-200 text-red-800 text-xs font-semibold p-3 rounded-xl">{error}</div>}
+        <AnimatePresence>
+          {error && (
+            <motion.div
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={SPRING_CRISP}
+              className="bg-red-50 border border-red-200 text-red-800 text-xs font-semibold p-3 rounded-xl"
+            >
+              {error}
+            </motion.div>
+          )}
+        </AnimatePresence>
         {sim && (
           <>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -138,9 +152,9 @@ export default function WhatIfStudio({ campaign, busy, onSave }: Props) {
                 tone={atCurrent ? (atCurrent.net_after_cancellations_paise >= 0 ? 'good' : 'bad') : undefined}
               />
             </div>
-            <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+            <div className="surface-card rounded-2xl p-4 sm:p-5">
               <div className="flex items-baseline justify-between mb-2">
-                <h4 className="text-sm font-bold text-slate-900">Profit vs reservations</h4>
+                <h4 className="type-heading text-sm font-bold text-slate-900">Profit vs reservations</h4>
                 <span className="text-[11px] text-slate-400">net of fixed cost{cancel ? ` and ${cancel}% cancellations` : ''}</span>
               </div>
               <ProfitChart curve={sim.curve} breakEven={sim.reservations_for_break_even} current={reserved} />
@@ -153,9 +167,10 @@ export default function WhatIfStudio({ campaign, busy, onSave }: Props) {
 }
 
 function Slider(p: { label: string; value: number; min: number; max: number; step: number; fmt: (v: number) => string; onChange: (v: number) => void }) {
+  const pct = Math.max(0, Math.min(100, ((p.value - p.min) / Math.max(1, p.max - p.min)) * 100))
   return (
     <div>
-      <div className="flex justify-between text-xs font-bold text-slate-700 mb-1">
+      <div className="flex justify-between text-xs font-bold text-slate-700 mb-1.5">
         <span>{p.label}</span>
         <span className="text-slate-950 text-sm tabular-nums">{p.fmt(p.value)}</span>
       </div>
@@ -166,7 +181,8 @@ function Slider(p: { label: string; value: number; min: number; max: number; ste
         step={p.step}
         value={p.value}
         onChange={(e) => p.onChange(Number(e.target.value))}
-        className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-[#00b9f5]"
+        className="apple-slider w-full"
+        style={{ background: `linear-gradient(to right, #00b9f5 0%, #00b9f5 ${pct}%, #e2e8f0 ${pct}%, #e2e8f0 100%)` }}
         aria-label={p.label}
       />
     </div>
@@ -175,13 +191,17 @@ function Slider(p: { label: string; value: number; min: number; max: number; ste
 
 function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'good' | 'bad' }) {
   return (
-    <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
-      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</div>
+    <div className="surface-card p-3.5 rounded-2xl">
+      <div className="type-micro text-[10px] font-bold uppercase text-slate-400">{label}</div>
       <div className="flex items-center gap-1 mt-1">
-        {tone && <span aria-hidden>{tone === 'good' ? '▲' : '▼'}</span>}
-        <span className="text-base font-black text-slate-900 tabular-nums">{value}</span>
+        {tone && (
+          <span aria-hidden className={`text-xs ${tone === 'good' ? 'text-emerald-600' : 'text-red-600'}`}>
+            {tone === 'good' ? '▲' : '▼'}
+          </span>
+        )}
+        <span className="text-base font-black text-slate-950 tabular-nums">{value}</span>
       </div>
-      {sub && <div className="text-[10px] text-slate-500">{sub}</div>}
+      {sub && <div className="text-[10px] text-slate-500 mt-0.5 tabular-nums">{sub}</div>}
     </div>
   )
 }
@@ -225,8 +245,8 @@ function ProfitChart({ curve, breakEven, current }: { curve: CurvePoint[]; break
         }}
       >
         {/* loss / profit zones (status, labelled in text) */}
-        <rect x={PAD.l} y={PAD.t} width={W - PAD.l - PAD.r} height={Math.max(0, zeroY - PAD.t)} fill="#ecfdf5" />
-        <rect x={PAD.l} y={zeroY} width={W - PAD.l - PAD.r} height={Math.max(0, H - PAD.b - zeroY)} fill="#fef2f2" />
+        <rect x={PAD.l} y={PAD.t} width={W - PAD.l - PAD.r} height={Math.max(0, zeroY - PAD.t)} fill="#ecfdf5" rx={4} />
+        <rect x={PAD.l} y={zeroY} width={W - PAD.l - PAD.r} height={Math.max(0, H - PAD.b - zeroY)} fill="#fef2f2" rx={4} />
         {/* Line rises left->right, so top-left and bottom-right stay clear of it. */}
         <text x={PAD.l + 6} y={PAD.t + 12} className="fill-slate-500" fontSize="10" fontWeight="700">PROFIT</text>
         <text x={W - PAD.r - 4} y={H - PAD.b - 4} textAnchor="end" className="fill-slate-500" fontSize="10" fontWeight="700">LOSS</text>
@@ -250,30 +270,43 @@ function ProfitChart({ curve, breakEven, current }: { curve: CurvePoint[]; break
           </g>
         )}
 
-        <path d={path} fill="none" stroke="#00b9f5" strokeWidth={2} strokeLinejoin="round" />
+        <path d={path} fill="none" stroke="#00b9f5" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
 
-        <circle cx={x(curPoint.reserved_units)} cy={y(curPoint.net_contribution_paise)} r={5} fill="#0f172a" stroke="#fff" strokeWidth={2} />
+        <motion.circle
+          animate={{ cx: x(curPoint.reserved_units), cy: y(curPoint.net_contribution_paise) }}
+          transition={SPRING_CRISP}
+          r={5}
+          fill="#0f172a"
+          stroke="#fff"
+          strokeWidth={2}
+        />
         <text x={x(curPoint.reserved_units) - 6} y={y(curPoint.net_contribution_paise) - 10} textAnchor="end" fontSize="10" fontWeight="700" className="fill-slate-900">
           now: {current}
         </text>
 
         {hover && (
           <g pointerEvents="none">
-            <line x1={x(hover.reserved_units)} x2={x(hover.reserved_units)} y1={PAD.t} y2={H - PAD.b} stroke="#0f172a" strokeOpacity={0.25} />
-            <circle cx={x(hover.reserved_units)} cy={y(hover.net_contribution_paise)} r={4} fill="#00b9f5" stroke="#fff" strokeWidth={2} />
+            <line x1={x(hover.reserved_units)} x2={x(hover.reserved_units)} y1={PAD.t} y2={H - PAD.b} stroke="#0f172a" strokeOpacity={0.22} />
+            <circle cx={x(hover.reserved_units)} cy={y(hover.net_contribution_paise)} r={4.5} fill="#00b9f5" stroke="#fff" strokeWidth={2} />
           </g>
         )}
       </svg>
-      {hover && (
-        <div
-          className="absolute top-1 pointer-events-none bg-slate-900 text-white text-[11px] rounded-lg px-2.5 py-1.5 shadow-lg tabular-nums"
-          style={{ left: `${(x(hover.reserved_units) / W) * 100}%`, transform: 'translateX(-50%)' }}
-        >
-          <div className="font-bold">{hover.reserved_units} reserved</div>
-          {hover.fulfilled_units !== hover.reserved_units && <div>{hover.fulfilled_units} fulfilled</div>}
-          <div>{rupees(hover.net_contribution_paise)}</div>
-        </div>
-      )}
+      <AnimatePresence>
+        {hover && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.94 }}
+            transition={{ duration: 0.12 }}
+            className="absolute top-1 pointer-events-none glass-toast text-white text-[11px] rounded-xl px-3 py-1.5 tabular-nums"
+            style={{ left: `${(x(hover.reserved_units) / W) * 100}%`, transform: 'translateX(-50%)' }}
+          >
+            <div className="font-bold">{hover.reserved_units} reserved</div>
+            {hover.fulfilled_units !== hover.reserved_units && <div>{hover.fulfilled_units} fulfilled</div>}
+            <div>{rupees(hover.net_contribution_paise)}</div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

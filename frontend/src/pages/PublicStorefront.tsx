@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import { Link, useParams } from 'react-router-dom'
+import { SegmentedControl, SPRING_CRISP, SPRING_MOMENTUM } from '../components/FluidUI'
+import ParticleField from '../components/ParticleField'
 import UpiTokenPay, { ReservationResult } from '../components/UpiTokenPay'
 import { api, AppConfig, DEFAULT_CONFIG, feature, rupees } from '../lib/api'
 import { countSizes, GroupRow, parseGroupList, Size, SIZES, sizeSummary } from '../lib/sizes'
@@ -186,9 +189,9 @@ export default function PublicStorefront() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <div className="min-h-screen flex items-center justify-center p-4">
         <div className="text-center space-y-3">
-          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#00b9f5] mx-auto"></div>
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#00b9f5] mx-auto" />
           <p className="text-sm font-medium text-slate-600">Loading campaign...</p>
         </div>
       </div>
@@ -197,12 +200,12 @@ export default function PublicStorefront() {
 
   if (fetchError || !campaign) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-2xl shadow-sm border border-slate-200 p-6 text-center">
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="max-w-md w-full surface-card rounded-3xl p-6 text-center">
           <div className="h-12 w-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto mb-4 text-xl font-bold">!</div>
-          <h2 className="text-lg font-bold text-slate-900 mb-2">Campaign unavailable</h2>
+          <h2 className="type-heading text-lg font-bold text-slate-950 mb-2">Campaign unavailable</h2>
           <p className="text-sm text-slate-600 mb-6">{fetchError || 'This campaign could not be loaded.'}</p>
-          <Link to="/" className="inline-flex items-center justify-center px-4 py-2 border border-slate-300 text-sm font-semibold rounded-lg text-slate-700 bg-white hover:bg-slate-50">
+          <Link to="/" className="tactile inline-flex items-center justify-center px-4 py-2 border border-slate-300 text-sm font-semibold rounded-xl text-slate-700 bg-white hover:bg-slate-50">
             ← Back
           </Link>
         </div>
@@ -219,67 +222,89 @@ export default function PublicStorefront() {
   const tokenPaise = campaign.voucher_deposit_paise * Math.max(1, units)
   const spotsPct = Math.min(100, Math.round(((campaign.total_spots - campaign.spots_left) / Math.max(1, campaign.total_spots)) * 100))
 
+  const bookingStage = reservation ? (reservation.is_paid ? 'paid' : 'upi') : 'form'
+
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 pb-16">
-      <div className="bg-amber-500 text-slate-950 font-bold px-4 py-2 text-center text-[11px] tracking-wide uppercase border-b border-amber-600">
+    <div className="min-h-screen text-slate-900 pb-16">
+      <div className="bg-amber-400/95 text-slate-950 font-bold px-4 py-2 text-center text-[11px] type-micro uppercase border-b border-amber-500/50">
         Demo payment · ENV={config.env} · no real money moves
       </div>
 
-      <div className="max-w-md mx-auto sm:max-w-lg bg-white shadow-md border-x border-slate-200 min-h-screen flex flex-col">
-        <div className="px-5 py-3 border-b border-slate-100 flex items-center justify-between bg-white sticky top-0 z-20">
-          <div className="flex items-center space-x-1.5">
-            <span className="font-extrabold text-base tracking-tight text-slate-900">Mitra</span>
-            <span className="text-xs font-bold text-[#00b9f5] bg-sky-50 px-1.5 py-0.5 rounded">PAYTM</span>
+      <div className="max-w-md mx-auto sm:max-w-lg bg-white shadow-[0_2px_40px_rgba(15,23,42,0.08)] border-x border-slate-100 min-h-screen flex flex-col">
+        <div className="glass-bar px-5 py-3 flex items-center justify-between sticky top-0 z-20 gap-2">
+          <div className="flex items-center space-x-1.5 shrink-0">
+            <span className="brand-mark w-6 h-6 rounded-lg grid place-items-center text-white font-black text-[11px]">M</span>
+            <span className="font-extrabold text-base tracking-tight text-slate-950">Mitra</span>
+            <span className="text-[11px] font-bold text-[#00b9f5] bg-sky-50 px-1.5 py-0.5 rounded-md border border-sky-200/70">PAYTM</span>
           </div>
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-[11px] font-semibold text-slate-700 truncate">{merchantName}</span>
             {hindiAvailable && (
-              <div className="flex bg-slate-100 rounded-lg p-0.5 text-[11px] font-bold shrink-0" role="group" aria-label="Language">
-                {(['en', 'hi'] as const).map((l) => (
-                  <button key={l} onClick={() => setLang(l)} aria-pressed={activeLang === l}
-                    className={`px-2 py-0.5 rounded-md ${activeLang === l ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'}`}>
-                    {l === 'hi' ? 'हिंदी' : 'English'}
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl
+                layoutId="storefront-lang"
+                ariaLabel="Language"
+                value={activeLang}
+                onChange={setLang}
+                options={[
+                  { value: 'en', label: 'English' },
+                  { value: 'hi', label: 'हिंदी' },
+                ]}
+              />
             )}
           </div>
         </div>
 
         {/* Product */}
-        <div className="p-5 border-b border-slate-100 bg-gradient-to-b from-sky-50/50 to-white">
+        <div className="relative overflow-hidden p-5 sm:p-6 border-b border-slate-100 bg-gradient-to-b from-sky-50/70 to-white">
+          <ParticleField density={0.5} />
+          <div className="blob w-56 h-56 -top-20 -right-16 bg-sky-300/35" />
+          <div className="blob w-44 h-44 top-24 -left-20 bg-indigo-300/25" />
+          <div className="relative">
           <div className="flex items-center gap-2 mb-2.5">
-            <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-[#002e6e] text-white">{t('preorder')}</span>
+            <span className="type-micro inline-flex items-center px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase bg-[#002e6e] text-white">{t('preorder')}</span>
             <span className="text-xs font-medium text-slate-500 truncate">{copy('item_name')}</span>
           </div>
-          <h1 className="text-2xl font-black text-slate-950 leading-tight tracking-tight mb-2">{copy('title')}</h1>
+          <motion.h1
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+            className="type-display text-3xl sm:text-[34px] font-black text-gradient mb-3 pb-0.5"
+          >
+            {copy('title')}
+          </motion.h1>
           {copy('marketing_copy') && (
-            <p className="text-xs text-sky-900 font-medium bg-sky-100/70 p-2.5 rounded-lg mb-3 border border-sky-200/50 leading-relaxed">{copy('marketing_copy')}</p>
+            <p className="text-xs text-sky-950 font-medium bg-white/70 backdrop-blur-sm p-3 rounded-xl mb-3.5 border border-sky-200/70 leading-relaxed shadow-sm">{copy('marketing_copy')}</p>
           )}
           <div className="flex items-baseline gap-3 mb-2">
-            <span className="text-3xl font-black text-slate-950">{rupees(campaign.target_price_paise)}</span>
+            <span className="type-display text-3xl font-black text-slate-950 tabular-nums">{rupees(campaign.target_price_paise)}</span>
             {savingsPaise > 0 && (
               <>
-                <span className="text-sm font-semibold text-slate-400 line-through">{rupees(campaign.base_price_paise)}</span>
-                <span className="text-xs font-bold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded">{t('save', { amount: rupees(savingsPaise) })}</span>
+                <span className="text-sm font-semibold text-slate-400 line-through tabular-nums">{rupees(campaign.base_price_paise)}</span>
+                <span className="text-xs font-bold text-emerald-700 bg-emerald-100/80 px-2.5 py-0.5 rounded-full">{t('save', { amount: rupees(savingsPaise) })}</span>
               </>
             )}
           </div>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-slate-500 leading-relaxed">
             {t('tokenLine', { token: rupees(campaign.voucher_deposit_paise) })}
           </p>
+          </div>
         </div>
 
         {/* Spots + deadline */}
-        <div className="px-5 py-4 bg-slate-50 border-b border-slate-200">
-          <div className="flex items-center justify-between mb-1.5 text-xs font-bold">
-            <span className={isSoldOut ? 'text-red-600' : 'text-slate-800'}>
+        <div className="px-5 py-4 bg-slate-50/80 border-b border-slate-200/70">
+          <div className="flex items-center justify-between mb-2 text-xs font-bold tabular-nums">
+            <span className={isSoldOut ? 'text-red-600' : 'text-slate-900'}>
               {isSoldOut ? t('batchFull') : t('spotsLeft', { left: campaign.spots_left, total: campaign.total_spots })}
             </span>
             <span className="text-slate-600">{t('reservedPct', { pct: spotsPct })}</span>
           </div>
-          <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
-            <div className={`h-full transition-all duration-500 ${isSoldOut ? 'bg-red-500' : 'bg-[#00b9f5]'}`} style={{ width: `${spotsPct}%` }} />
+          <div className="w-full bg-slate-200/90 h-2.5 rounded-full overflow-hidden">
+            <motion.div
+              initial={false}
+              animate={{ width: `${spotsPct}%` }}
+              transition={SPRING_CRISP}
+              className={`h-full rounded-full ${isSoldOut ? 'bg-red-500' : 'bar-gradient'}`}
+            />
           </div>
           {campaign.ends_at && <Countdown endsAt={campaign.ends_at} t={t} />}
         </div>
@@ -288,115 +313,149 @@ export default function PublicStorefront() {
 
         {/* Pay / confirmation / form */}
         <div id="booking" className="scroll-mt-14" />
-        {reservation && !reservation.is_paid && (
-          <>
-            <UpiTokenPay slug={slug} reservation={reservation} merchantName={merchantName} onPaid={onPaid} t={t} />
-            <button onClick={resetForAnother} className="mx-5 mb-5 text-xs font-semibold text-slate-500 underline">
-              {t('startOver')}
-            </button>
-          </>
-        )}
+        <AnimatePresence mode="wait" initial={false}>
+          {bookingStage === 'upi' && reservation && (
+            <motion.div key={`upi-${reservation.voucher_code}`} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.16 }}>
+              <UpiTokenPay slug={slug} reservation={reservation} merchantName={merchantName} onPaid={onPaid} t={t} />
+              <button onClick={resetForAnother} className="tactile mx-5 mb-5 text-xs font-semibold text-slate-500 underline">
+                {t('startOver')}
+              </button>
+            </motion.div>
+          )}
 
-        {reservation && reservation.is_paid && (
-          <Confirmation reservation={reservation} campaign={campaign} merchantName={merchantName} onAnother={resetForAnother} t={t} />
-        )}
+          {bookingStage === 'paid' && reservation && (
+            <motion.div
+              key={`paid-${reservation.voucher_code}`}
+              initial={{ opacity: 0, scale: 0.97, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={SPRING_MOMENTUM}
+            >
+              <Confirmation reservation={reservation} campaign={campaign} merchantName={merchantName} onAnother={resetForAnother} t={t} />
+            </motion.div>
+          )}
 
-        {!reservation && (
-          <div className="p-5 border-b border-slate-100">
-            <h2 className="text-base font-extrabold text-slate-950 mb-3">{t('reserveYours')}</h2>
+          {bookingStage === 'form' && (
+            <motion.div
+              key="booking-form"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.16 }}
+              className="p-5 sm:p-6 border-b border-slate-100"
+            >
+              <h2 className="type-heading text-base font-extrabold text-slate-950 mb-3.5">{t('reserveYours')}</h2>
 
-            {campaign.is_active && !isSoldOut ? (
-              <form onSubmit={handleReservation} className="space-y-4">
-                {groupEnabled && (
-                  <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl text-xs font-bold" role="tablist">
-                    {(['single', 'group'] as const).map((m) => (
-                      <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)}
-                        className={`py-2 rounded-lg transition-all ${mode === m ? 'bg-white shadow-sm text-slate-950' : 'text-slate-500'}`}>
-                        {m === 'single' ? t('justMe') : t('group')}
-                      </button>
-                    ))}
-                  </div>
-                )}
+              {campaign.is_active && !isSoldOut ? (
+                <form onSubmit={handleReservation} className="space-y-4">
+                  {groupEnabled && (
+                    <SegmentedControl
+                      layoutId="storefront-mode"
+                      ariaLabel="Order type"
+                      roleMode="tablist"
+                      size="md"
+                      fullWidth
+                      value={mode}
+                      onChange={setMode}
+                      options={[
+                        { value: 'single', label: t('justMe') },
+                        { value: 'group', label: t('group') },
+                      ]}
+                    />
+                  )}
 
-                {mode === 'single' ? (
-                  <>
-                    <Field label={t('size')}>
-                      <div className="grid grid-cols-5 gap-2">
-                        {SIZES.map((s) => (
-                          <button key={s} type="button" onClick={() => setSize(s)} aria-pressed={size === s}
-                            className={`py-2 text-xs font-bold rounded-lg border transition-all ${size === s ? 'bg-slate-950 text-white border-slate-950' : 'bg-white text-slate-700 border-slate-300 hover:border-slate-400'}`}>
-                            {s}
-                          </button>
-                        ))}
-                      </div>
-                    </Field>
-                    <Field label={t('quantity', { max: Math.min(MAX_SINGLE, campaign.spots_left) })}>
-                      <div className="flex items-center gap-3">
-                        <div className="flex items-center border border-slate-300 rounded-lg overflow-hidden h-10">
-                          <button type="button" onClick={() => setQuantity((q) => Math.max(1, q - 1))} className="px-3 h-full bg-slate-50 hover:bg-slate-100 font-bold" aria-label="Fewer">−</button>
-                          <span className="px-4 font-bold text-sm tabular-nums">{quantity}</span>
-                          <button type="button" onClick={() => setQuantity((q) => Math.min(MAX_SINGLE, campaign.spots_left, q + 1))} className="px-3 h-full bg-slate-50 hover:bg-slate-100 font-bold" aria-label="More">+</button>
+                  {mode === 'single' ? (
+                    <>
+                      <Field label={t('size')}>
+                        <div className="grid grid-cols-5 gap-2">
+                          {SIZES.map((s) => (
+                            <button key={s} type="button" onClick={() => setSize(s)} aria-pressed={size === s}
+                              className={`tactile py-2.5 text-xs font-bold rounded-xl border ${size === s ? 'bg-slate-950 text-white border-slate-950 shadow-sm' : 'bg-white text-slate-700 border-slate-300/90 hover:border-slate-400'}`}>
+                              {s}
+                            </button>
+                          ))}
                         </div>
-                        <span className="text-xs text-slate-500">{quantity} × {size}</span>
-                      </div>
-                    </Field>
-                  </>
-                ) : (
-                  <GroupRows rows={rows} setRows={setRows} pasteOpen={pasteOpen} setPasteOpen={setPasteOpen}
-                    pasteText={pasteText} setPasteText={setPasteText} spotsLeft={campaign.spots_left} t={t} />
-                )}
+                      </Field>
+                      <Field label={t('quantity', { max: Math.min(MAX_SINGLE, campaign.spots_left) })}>
+                        <div className="flex items-center gap-3">
+                          <div className="flex items-center border border-slate-300/90 rounded-xl overflow-hidden h-10 bg-white">
+                            <button type="button" onClick={() => setQuantity((q) => Math.max(1, q - 1))} className="tactile px-3.5 h-full bg-slate-50 hover:bg-slate-100 font-bold" aria-label="Fewer">−</button>
+                            <span className="px-4 font-bold text-sm tabular-nums">{quantity}</span>
+                            <button type="button" onClick={() => setQuantity((q) => Math.min(MAX_SINGLE, campaign.spots_left, q + 1))} className="tactile px-3.5 h-full bg-slate-50 hover:bg-slate-100 font-bold" aria-label="More">+</button>
+                          </div>
+                          <span className="text-xs text-slate-500 tabular-nums">{quantity} × {size}</span>
+                        </div>
+                      </Field>
+                    </>
+                  ) : (
+                    <GroupRows rows={rows} setRows={setRows} pasteOpen={pasteOpen} setPasteOpen={setPasteOpen}
+                      pasteText={pasteText} setPasteText={setPasteText} spotsLeft={campaign.spots_left} t={t} />
+                  )}
 
-                <Field label={mode === 'group' ? t('organiser') : t('fullName')}>
-                  <input type="text" required value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="e.g. Aman Verma"
-                    className="block w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-[#00b9f5] focus:border-[#00b9f5] outline-none" />
-                </Field>
-                <Field label={t('mobile')}>
-                  <div className="flex">
-                    <span className="inline-flex items-center px-3 rounded-l-lg border border-r-0 border-slate-300 bg-slate-50 text-slate-500 text-sm">+91</span>
-                    <input type="tel" inputMode="numeric" required value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value.replace(/[^\d]/g, '').slice(0, 10))} placeholder="98765 43210"
-                      className="block w-full px-3 py-2.5 border border-slate-300 rounded-r-lg text-sm focus:ring-2 focus:ring-[#00b9f5] focus:border-[#00b9f5] outline-none" />
+                  <Field label={mode === 'group' ? t('organiser') : t('fullName')}>
+                    <input type="text" required value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="e.g. Aman Verma"
+                      className="block w-full px-3.5 py-2.5 border border-slate-300/90 rounded-xl text-sm focus:ring-2 focus:ring-[#00b9f5] focus:border-[#00b9f5] outline-none" />
+                  </Field>
+                  <Field label={t('mobile')}>
+                    <div className="flex">
+                      <span className="inline-flex items-center px-3 rounded-l-xl border border-r-0 border-slate-300/90 bg-slate-50 text-slate-500 text-sm">+91</span>
+                      <input type="tel" inputMode="numeric" required value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value.replace(/[^\d]/g, '').slice(0, 10))} placeholder="98765 43210"
+                        className="block w-full px-3.5 py-2.5 border border-slate-300/90 rounded-r-xl text-sm focus:ring-2 focus:ring-[#00b9f5] focus:border-[#00b9f5] outline-none tabular-nums" />
+                    </div>
+                  </Field>
+                  <Field label={t('email')}>
+                    <input type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} placeholder="you@example.com"
+                      className="block w-full px-3.5 py-2.5 border border-slate-300/90 rounded-xl text-sm focus:ring-2 focus:ring-[#00b9f5] focus:border-[#00b9f5] outline-none" />
+                  </Field>
+
+                  <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-3.5 text-xs space-y-1.5 tabular-nums">
+                    <Row k={t('order')} v={`${units} × ${rupees(campaign.target_price_paise)} = ${rupees(units * campaign.target_price_paise)}`} />
+                    <Row k={t('tokenNow')} v={rupees(tokenPaise)} strong />
+                    <Row k={t('balance')} v={rupees(Math.max(0, units * campaign.target_price_paise - tokenPaise))} />
                   </div>
-                </Field>
-                <Field label={t('email')}>
-                  <input type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} placeholder="you@example.com"
-                    className="block w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-[#00b9f5] focus:border-[#00b9f5] outline-none" />
-                </Field>
 
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1">
-                  <Row k={t('order')} v={`${units} × ${rupees(campaign.target_price_paise)} = ${rupees(units * campaign.target_price_paise)}`} />
-                  <Row k={t('tokenNow')} v={rupees(tokenPaise)} strong />
-                  <Row k={t('balance')} v={rupees(Math.max(0, units * campaign.target_price_paise - tokenPaise))} />
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#00b9f5]" />
+                    <span className="text-xs text-slate-600 leading-snug">
+                      {t('consent', { token: rupees(tokenPaise) })}
+                    </span>
+                  </label>
+
+                  <AnimatePresence>
+                    {submitError && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0 }}
+                        transition={SPRING_CRISP}
+                        className="bg-red-50 border border-red-200 text-red-800 text-xs font-semibold p-3 rounded-xl"
+                      >
+                        {submitError}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  <button type="submit" disabled={submitting || units < 1}
+                    className="tactile w-full py-3.5 rounded-xl btn-primary font-black text-sm shadow-sm disabled:opacity-60">
+                    {submitting ? t('reserving') : t('reserveBtn', { units, token: rupees(tokenPaise) })}
+                  </button>
+                </form>
+              ) : (
+                <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-sm text-slate-600">
+                  {campaign.guarantee?.refunded ? t('refundedLine') : isSoldOut ? t('soldOut') : t('inactive')}
                 </div>
-
-                <label className="flex items-start gap-2.5 cursor-pointer">
-                  <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#00b9f5]" />
-                  <span className="text-xs text-slate-600 leading-snug">
-                    {t('consent', { token: rupees(tokenPaise) })}
-                  </span>
-                </label>
-
-                {submitError && <div className="bg-red-50 border border-red-200 text-red-800 text-xs font-semibold p-3 rounded-lg">{submitError}</div>}
-
-                <button type="submit" disabled={submitting || units < 1}
-                  className="w-full py-3.5 rounded-xl bg-[#00b9f5] hover:bg-[#00a3d9] text-slate-950 font-black text-sm shadow-sm disabled:opacity-60">
-                  {submitting ? t('reserving') : t('reserveBtn', { units, token: rupees(tokenPaise) })}
-                </button>
-              </form>
-            ) : (
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-sm text-slate-600">
-                {campaign.guarantee?.refunded ? t('refundedLine') : isSoldOut ? t('soldOut') : t('inactive')}
-              </div>
-            )}
-          </div>
-        )}
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {copy('terms') && (
-          <div className="p-5 bg-slate-50 flex-1">
-            <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-2">{t('terms')}</h3>
+          <div className="p-5 bg-slate-50/80 flex-1">
+            <h3 className="type-micro text-xs font-bold text-slate-900 uppercase mb-2">{t('terms')}</h3>
             <p className="text-[11px] text-slate-600 leading-relaxed whitespace-pre-line">{copy('terms')}</p>
           </div>
         )}
-        <div className="px-5 py-3 text-center text-[10px] text-slate-400 border-t border-slate-200">
+        <div className="px-5 py-3 text-center text-[10px] text-slate-400 border-t border-slate-200/80">
           Powered by Paytm Mitra · Demo · ENV={config.env}
         </div>
       </div>
@@ -407,7 +466,7 @@ export default function PublicStorefront() {
 function GuaranteeBadge({ g, lang, t }: { g: Guarantee; lang: string; t: T }) {
   if (g.refunded) {
     return (
-      <div className="mx-5 my-4 rounded-xl border border-slate-300 bg-slate-100 p-3 text-xs text-slate-700" role="status">
+      <div className="mx-5 my-4 rounded-2xl border border-slate-300 bg-slate-100 p-3.5 text-xs text-slate-700" role="status">
         <p className="font-extrabold text-slate-900">↩️ {t('refundedTitle')}</p>
       </div>
     )
@@ -418,10 +477,10 @@ function GuaranteeBadge({ g, lang, t }: { g: Guarantee; lang: string; t: T }) {
     : '—'
   const met = g.paid_units >= g.target_units
   return (
-    <div className="mx-5 my-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+    <div className="mx-5 my-4 rounded-2xl border border-emerald-200/90 bg-emerald-50/90 p-3.5 text-xs text-emerald-900">
       <p className="font-extrabold">🛡️ {t('guaranteeTitle')}</p>
       <p className="mt-1 leading-relaxed">{t('guaranteeLine', { deadline, target: g.target_units, token: rupees(g.token_paise) })}</p>
-      <p className="mt-1.5 font-bold">
+      <p className="mt-1.5 font-bold tabular-nums">
         {met ? t('guaranteeMet', { paid: g.paid_units }) : t('guaranteeProgress', { paid: g.paid_units, target: g.target_units })}
       </p>
     </div>
@@ -441,10 +500,10 @@ function Countdown({ endsAt, t }: { endsAt: string; t: T }) {
   const m = Math.floor((ms % 3_600_000) / 60_000)
   const s = Math.floor((ms % 60_000) / 1000)
   return (
-    <div className="mt-3 flex items-center justify-between text-xs bg-white p-2.5 rounded-lg border border-slate-200">
+    <div className="mt-3 flex items-center justify-between text-xs bg-white p-2.5 rounded-xl border border-slate-200/80 shadow-sm">
       <span className="font-medium text-slate-500">{ms ? t('closesIn') : t('closed')}</span>
       {ms > 0 && (
-        <span className="font-mono font-bold text-slate-900 tabular-nums">
+        <span className="font-mono font-bold text-slate-950 tabular-nums">
           {d > 0 && `${d}d `}{String(h).padStart(2, '0')}h {String(m).padStart(2, '0')}m {String(s).padStart(2, '0')}s
         </span>
       )}
@@ -475,44 +534,54 @@ function GroupRows(p: {
   }
   const over = valid.length > p.spotsLeft
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       <div className="flex items-center justify-between">
         <span className="text-xs font-bold text-slate-700">{t('onePerRow')}</span>
-        <button type="button" onClick={() => p.setPasteOpen(!p.pasteOpen)} className="text-[11px] font-bold text-[#0077b6] underline">
+        <button type="button" onClick={() => p.setPasteOpen(!p.pasteOpen)} className="tactile text-[11px] font-bold text-[#0077b6] underline">
           {p.pasteOpen ? t('close') : t('pasteList')}
         </button>
       </div>
-      {p.pasteOpen && (
-        <div className="space-y-2 bg-sky-50 border border-sky-200 rounded-lg p-2.5">
-          <textarea value={p.pasteText} onChange={(e) => p.setPasteText(e.target.value)} rows={5}
-            placeholder={'Aman, L\nPriya - S\nRahul M\nSneha (XL)'}
-            className="w-full text-xs font-mono p-2 border border-slate-300 rounded-md outline-none focus:ring-2 focus:ring-[#00b9f5]" />
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] text-slate-500">{t('pasteHint')}</span>
-            <button type="button" onClick={importPaste} className="text-xs font-bold bg-slate-900 text-white px-3 py-1.5 rounded-md">{t('addRows')}</button>
-          </div>
-        </div>
-      )}
+      <AnimatePresence>
+        {p.pasteOpen && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={SPRING_CRISP}
+            className="overflow-hidden"
+          >
+            <div className="space-y-2 bg-sky-50 border border-sky-200/80 rounded-xl p-3">
+              <textarea value={p.pasteText} onChange={(e) => p.setPasteText(e.target.value)} rows={5}
+                placeholder={'Aman, L\nPriya - S\nRahul M\nSneha (XL)'}
+                className="w-full text-xs font-mono p-2 border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-[#00b9f5]" />
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] text-slate-500">{t('pasteHint')}</span>
+                <button type="button" onClick={importPaste} className="tactile text-xs font-bold bg-slate-900 text-white px-3 py-1.5 rounded-lg">{t('addRows')}</button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
         {rows.map((r, i) => (
           <div key={i} className="flex gap-1.5">
-            <span className="w-6 text-[10px] text-slate-400 font-mono pt-2.5 text-right shrink-0">{i + 1}</span>
+            <span className="w-6 text-[10px] text-slate-400 font-mono pt-2.5 text-right shrink-0 tabular-nums">{i + 1}</span>
             <input value={r.name} onChange={(e) => update(i, { name: e.target.value })} placeholder="Name" aria-label={`Name ${i + 1}`}
-              className="flex-1 min-w-0 px-2.5 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-[#00b9f5]" />
+              className="flex-1 min-w-0 px-2.5 py-2 border border-slate-300/90 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#00b9f5]" />
             <select value={r.size} onChange={(e) => update(i, { size: e.target.value as Size })} aria-label={`Size ${i + 1}`}
-              className="px-2 py-2 border border-slate-300 rounded-lg text-sm bg-white font-bold">
+              className="px-2 py-2 border border-slate-300/90 rounded-xl text-sm bg-white font-bold">
               {SIZES.map((s) => <option key={s}>{s}</option>)}
             </select>
             <button type="button" onClick={() => setRows(rows.length > 1 ? rows.filter((_, j) => j !== i) : [{ name: '', size: 'M' }])}
-              className="px-2 text-slate-400 hover:text-red-600 text-lg leading-none" aria-label={`Remove row ${i + 1}`}>×</button>
+              className="tactile px-2 text-slate-400 hover:text-red-600 text-lg leading-none" aria-label={`Remove row ${i + 1}`}>×</button>
           </div>
         ))}
       </div>
       <button type="button" onClick={() => setRows([...rows, { name: '', size: rows[rows.length - 1]?.size || 'M' }])}
-        className="w-full py-2 text-xs font-bold border border-dashed border-slate-300 rounded-lg text-slate-600 hover:bg-slate-50">
+        className="tactile w-full py-2 text-xs font-bold border border-dashed border-slate-300 rounded-xl text-slate-600 hover:bg-slate-50">
         {t('addPerson')}
       </button>
-      <div className={`text-[11px] font-semibold ${over ? 'text-red-700' : 'text-slate-500'}`}>
+      <div className={`text-[11px] font-semibold tabular-nums ${over ? 'text-red-700' : 'text-slate-500'}`}>
         {t('people', { n: valid.length })} · {sizeSummary(countSizes(valid)) || '–'}
         {over && ` · ${t('onlySpots', { n: p.spotsLeft })}`}
       </div>
@@ -529,13 +598,13 @@ function Confirmation({ reservation: r, campaign, merchantName, onAnother, t }: 
 }) {
   const orderValue = r.units_reserved * campaign.target_price_paise
   return (
-    <div className="p-5 space-y-4 border-b border-slate-100">
-      <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-center">
+    <div className="p-5 sm:p-6 space-y-4 border-b border-slate-100">
+      <div className="bg-emerald-50 border border-emerald-200/90 rounded-2xl p-4 text-center">
         <div className="text-3xl" aria-hidden>✅</div>
-        <div className="font-black text-lg text-emerald-900 mt-1">{t('confirmed')}</div>
+        <div className="type-heading font-black text-lg text-emerald-900 mt-1">{t('confirmed')}</div>
         <div className="text-xs text-emerald-800">{t('tokenReceived')}</div>
       </div>
-      <div className="bg-white border border-slate-200 rounded-xl p-4 text-xs space-y-1.5">
+      <div className="surface-card rounded-2xl p-4 text-xs space-y-2 tabular-nums">
         <Row k={t('code')} v={r.voucher_code} strong mono />
         <Row k={t('name')} v={r.customer_name} />
         <Row k={t('pieces')} v={`${r.units_reserved}${r.sizes ? ` (${sizeSummary(r.sizes)})` : ''}`} />
@@ -545,7 +614,7 @@ function Confirmation({ reservation: r, campaign, merchantName, onAnother, t }: 
       <p className="text-[11px] text-slate-500 leading-snug">
         {t('showCode', { shop: merchantName })}
       </p>
-      <button onClick={onAnother} className="w-full py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50">
+      <button onClick={onAnother} className="tactile w-full py-2.5 rounded-xl border border-slate-300/90 text-xs font-bold text-slate-700 hover:bg-slate-50">
         {t('another')}
       </button>
     </div>

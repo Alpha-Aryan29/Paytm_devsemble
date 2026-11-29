@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import { api, rupees } from '../lib/api'
+import { SegmentedControl } from './FluidUI'
 
 interface Kit {
   storefront_url: string
@@ -69,21 +70,23 @@ export default function ShareKit({ campaignId, merchantId, refreshKey }: { campa
   }
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="font-black text-base text-slate-950">Share on WhatsApp</h3>
-        <div className="flex bg-slate-100 rounded-lg p-0.5 text-xs font-bold">
-          {kit.messages.map((m) => (
-            <button key={m.lang} onClick={() => setLang(m.lang)} aria-pressed={lang === m.lang}
-              className={`px-2.5 py-1 rounded-md ${lang === m.lang ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'}`}>
-              {m.lang === 'hi' ? 'हिंदी' : 'English'}
-            </button>
-          ))}
-        </div>
+    <div className="surface-card rounded-2xl p-5 sm:p-6 space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="type-heading font-black text-base text-slate-950">Share on WhatsApp</h3>
+        <SegmentedControl
+          layoutId="sharekit-lang"
+          ariaLabel="Share message language"
+          value={lang}
+          onChange={setLang}
+          options={kit.messages.map((m) => ({
+            value: m.lang,
+            label: m.lang === 'hi' ? 'हिंदी' : 'English',
+          }))}
+        />
       </div>
 
       {isLocalOnly && (
-        <div className="text-[11px] bg-amber-50 border border-amber-200 text-amber-900 rounded-lg p-2.5">
+        <div className="text-[11px] bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3">
           This link uses <strong>localhost</strong>, which other phones can't open. For the demo, set <code>VITE_PUBLIC_BASE_URL</code> to this
           laptop's Wi-Fi address (see DEMO.md).
         </div>
@@ -91,25 +94,25 @@ export default function ShareKit({ campaignId, merchantId, refreshKey }: { campa
 
       <div className="grid md:grid-cols-[1fr_auto] gap-4 items-start">
         <div className="space-y-3">
-          <pre className="whitespace-pre-wrap text-xs bg-[#e7ffdb] border border-emerald-200 rounded-xl p-3 font-sans text-slate-900 leading-relaxed">{msg.text}</pre>
+          <pre className="whitespace-pre-wrap text-xs bg-[#e7ffdb] border border-emerald-200/80 rounded-xl p-3.5 font-sans text-slate-900 leading-relaxed">{msg.text}</pre>
           <div className="flex flex-wrap gap-2">
-            <a href={msg.whatsapp_url} target="_blank" rel="noreferrer" className="px-3 py-2 rounded-lg text-xs font-bold bg-[#25D366] text-white hover:bg-[#1ebe5a]">
+            <a href={msg.whatsapp_url} target="_blank" rel="noreferrer" className="tactile px-3.5 py-2 rounded-xl text-xs font-bold bg-[#25D366] text-white hover:bg-[#1ebe5a] shadow-sm">
               Share on WhatsApp
             </a>
-            <button onClick={copy} className="px-3 py-2 rounded-lg text-xs font-bold border border-slate-300 bg-white hover:bg-slate-50">
+            <button onClick={copy} className="tactile px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-300/90 bg-white hover:bg-slate-50">
               {copied ? '✓ Copied' : 'Copy message'}
             </button>
             {posterUrl && (
               <a href={posterUrl} download={`${kit.title.replace(/[^\w]+/g, '-').toLowerCase()}-poster.png`}
-                className="px-3 py-2 rounded-lg text-xs font-bold border border-slate-300 bg-white hover:bg-slate-50">
+                className="tactile px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-300/90 bg-white hover:bg-slate-50">
                 Download poster
               </a>
             )}
           </div>
         </div>
         <div className="flex md:flex-col gap-3 items-center">
-          {qr && <img src={qr} alt={`QR code for ${kit.storefront_url}`} className="w-32 h-32 rounded-lg border border-slate-200" />}
-          {posterUrl && <img src={posterUrl} alt="Campaign poster preview" className="w-24 rounded-md border border-slate-200 shadow-sm" />}
+          {qr && <img src={qr} alt={`QR code for ${kit.storefront_url}`} className="w-32 h-32 rounded-xl border border-slate-200/80 shadow-sm" />}
+          {posterUrl && <img src={posterUrl} alt="Campaign poster preview" className="w-24 rounded-lg border border-slate-200/80 shadow-sm" />}
         </div>
       </div>
       <canvas ref={canvas} width={1080} height={1350} className="hidden" />

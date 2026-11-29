@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { SegmentedControl, SPRING_CRISP, SwipeableDrawer } from '../components/FluidUI'
 import GateChecklist from '../components/GateChecklist'
+import ParticleField from '../components/ParticleField'
 import ProductionPanel from '../components/ProductionPanel'
 import ShareKit, { PUBLIC_BASE_URL } from '../components/ShareKit'
 import { SoundboxControls, SoundboxToasts, useSoundbox } from '../components/Soundbox'
@@ -31,7 +34,26 @@ interface Opportunity {
   rank_score: number
   score_breakdown: ScoreBreakdown
   status: string
+  insights?: OpportunityInsights | null
 }
+
+/** Deterministic X-RAY extras from the backend (engine/demand_quality.py, engine/event_dates.py). */
+interface OpportunityInsights {
+  total_mentions: number
+  unique_requesters: number
+  repeat_mentions: number
+  event_date?: string | null
+  event_units?: number | null
+  other_event_dates?: string[]
+  suggested_cutoff?: string | null
+  cutoff_feasible?: boolean | null
+  cutoff_note?: string | null
+}
+
+const shortDate = (iso: string) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+
+const CARD_BLOBS = ['bg-sky-300/35', 'bg-indigo-300/30', 'bg-emerald-300/30']
 
 interface DemandSignal {
   id: number
@@ -45,11 +67,21 @@ interface DemandSignal {
   created_at: string
 }
 
+type MerchantTab = 'opportunities' | 'studio' | 'readiness' | 'reservations'
+
 const POLL_MS = 3000
+
+const SCORE_METRICS: { key: keyof ScoreBreakdown; label: string }[] = [
+  { key: 'demand', label: 'Demand (30%)' },
+  { key: 'capability', label: 'Capability (25%)' },
+  { key: 'economics', label: 'Margin (20%)' },
+  { key: 'capacity', label: 'Capacity (15%)' },
+  { key: 'timing', label: 'Timing (10%)' },
+]
 
 function EmptyCampaign() {
   return (
-    <div className="bg-white p-8 rounded-2xl border border-slate-200 text-sm text-slate-500 text-center">
+    <div className="surface-card p-8 rounded-2xl text-sm text-slate-500 text-center">
       No campaign yet. Go to <strong>Opportunities</strong> and turn one into a campaign.
     </div>
   )
@@ -70,7 +102,7 @@ export default function MerchantApp() {
   const [loginError, setLoginError] = useState<string | null>(null)
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG)
 
-  const [activeTab, setActiveTab] = useState<'opportunities' | 'studio' | 'readiness' | 'reservations'>('opportunities')
+  const [activeTab, setActiveTab] = useState<MerchantTab>('opportunities')
 
   // Opportunities
   const [opportunities, setOpportunities] = useState<Opportunity[]>([])
@@ -170,7 +202,7 @@ export default function MerchantApp() {
     setLastUpdated(new Date())
   }, [mid, selectedId, fetchCampaigns])
 
-  // Initial load: once per login (the old code re-ran X-RAY on every campaign selection).
+  // Initial load: once per login
   useEffect(() => {
     if (!mid) return
     fetchOpportunities()
@@ -331,170 +363,235 @@ export default function MerchantApp() {
     }
   }
 
-  // If not logged in, render Paytm Blue Login View
+  // Not signed in: hero + sign-in card
   if (!merchant) {
     return (
-      <div className="min-h-screen bg-slate-100 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
-        <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-          <div className="inline-flex items-center space-x-2 bg-white px-4 py-1.5 rounded-full shadow-sm border border-slate-200 mb-4">
-            <span className="font-extrabold text-lg text-slate-900 tracking-tight">MITRA</span>
-            <span className="text-sm font-bold text-[#00b9f5] bg-sky-50 px-2 py-0.5 rounded">PAYTM</span>
-            <span className="text-xs bg-amber-100 text-amber-900 font-bold px-2.5 py-0.5 rounded border border-amber-300">
-              SYNTHETIC DATA / MOCK PAYMENTS
-            </span>
+      <div className="relative min-h-screen overflow-hidden">
+        <ParticleField density={0.9} />
+        <div className="blob w-[28rem] h-[28rem] -top-32 -left-24 bg-sky-300/30" />
+        <div className="blob w-[24rem] h-[24rem] top-1/3 -right-24 bg-indigo-300/25" />
+
+        <header className="relative z-10 max-w-6xl mx-auto px-5 sm:px-6 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="brand-mark w-8 h-8 rounded-xl grid place-items-center text-white font-black text-sm">M</span>
+            <span className="font-extrabold text-slate-950 tracking-tight">Paytm Mitra</span>
           </div>
-          <h2 className="text-2xl font-black text-slate-900">Merchant Growth Studio</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Sign in to spot unmet demand, test it with paid reservations, and launch only when the numbers work.
-          </p>
-        </div>
+          <span className="type-micro text-[10px] bg-amber-100/90 text-amber-900 font-bold px-2.5 py-1 rounded-full border border-amber-300/70">
+            SYNTHETIC DATA / MOCK PAYMENTS
+          </span>
+        </header>
 
-        <div className="mt-6 sm:mx-auto sm:w-full sm:max-w-md">
-          <div className="bg-white py-8 px-6 shadow-md rounded-2xl border border-slate-200 sm:px-10">
-            <form onSubmit={handleLogin} className="space-y-4">
-              {loginError && (
-                <div className="bg-red-50 border border-red-200 text-red-700 text-xs p-3 rounded-lg">
-                  {loginError}
-                </div>
-              )}
+        <main className="relative z-10 max-w-6xl mx-auto px-5 sm:px-6 pt-6 pb-16 lg:pt-14 grid lg:grid-cols-[1.25fr_1fr] gap-10 lg:gap-14 items-center">
+          <div>
+            <motion.p
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={SPRING_CRISP}
+              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-slate-200 bg-white/70 backdrop-blur-md text-[11px] font-semibold text-slate-600 shadow-sm"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              Demand intelligence for neighbourhood shops
+            </motion.p>
+            <motion.h1
+              className="mt-5 type-display text-5xl sm:text-6xl lg:text-7xl font-black"
+              initial="hidden"
+              animate="visible"
+              variants={{ hidden: {}, visible: { transition: { staggerChildren: 0.09 } } }}
+            >
+              {['Discover.', 'Validate.', 'Launch.'].map((word) => (
+                <motion.span
+                  key={word}
+                  className="text-gradient inline-block mr-3 pb-1"
+                  variants={{
+                    hidden: { opacity: 0, y: 48 },
+                    visible: { opacity: 1, y: 0, transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1] } },
+                  }}
+                >
+                  {word}
+                </motion.span>
+              ))}
+            </motion.h1>
+            <motion.p
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.3, duration: 0.5, ease: [0.25, 0.46, 0.45, 0.94] }}
+              className="mt-5 text-base sm:text-lg text-slate-500 max-w-xl leading-relaxed"
+            >
+              Mitra reads your WhatsApp enquiries, proves demand with ₹50 paid tokens, and unlocks
+              production only when the numbers work. If they don't, every token is refunded.
+            </motion.p>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Merchant Email
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#00b9f5]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#00b9f5]"
-                />
-              </div>
-
-              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 text-[11px] text-slate-600 space-y-1">
-                <p className="font-semibold text-slate-800">Seeded Credentials:</p>
-                <p>Email: <code className="bg-white px-1 py-0.5 rounded border">sharma@printstudio.com</code></p>
-                <p>Password: <code className="bg-white px-1 py-0.5 rounded border">sharma123</code></p>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-3 px-4 rounded-xl font-bold text-sm text-slate-950 bg-[#00b9f5] hover:bg-[#00a3d9] shadow-sm transition-all"
-              >
-                Sign In to Studio →
-              </button>
-            </form>
+            <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {[
+                { icon: '🔎', title: 'X-RAY demand', body: 'Chats and voice notes become ranked, evidence-linked opportunities.', blob: 'bg-sky-300/40' },
+                { icon: '💸', title: 'Paid proof', body: 'Customers reserve with a UPI token. Only paid bookings count.', blob: 'bg-emerald-300/40' },
+                { icon: '🛡️', title: 'Launch gate', body: 'Margin, cash, capacity and demand checked in plain Python.', blob: 'bg-indigo-300/40' },
+              ].map((f, i) => (
+                <motion.div
+                  key={f.title}
+                  initial={{ opacity: 0, y: 28 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.42 + i * 0.08, duration: 0.5, ease: [0.25, 0.46, 0.45, 0.94] }}
+                  className="surface-card surface-card-interactive relative overflow-hidden rounded-2xl p-4"
+                >
+                  <div className={`blob w-24 h-24 -top-8 -right-8 ${f.blob}`} />
+                  <div className="relative">
+                    <div className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-100 grid place-items-center text-base shadow-sm">{f.icon}</div>
+                    <p className="mt-3 text-sm font-bold text-slate-900">{f.title}</p>
+                    <p className="mt-1 text-xs text-slate-500 leading-relaxed">{f.body}</p>
+                  </div>
+                </motion.div>
+              ))}
+            </div>
           </div>
-        </div>
+
+          <motion.div
+            initial={{ opacity: 0, y: 24, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ ...SPRING_CRISP, delay: 0.15 }}
+            className="w-full max-w-md lg:justify-self-end"
+          >
+            <div className="relative rounded-3xl p-[1px] bg-gradient-to-br from-sky-300/70 via-white to-indigo-300/60 shadow-[0_30px_80px_-30px_rgba(37,99,235,0.45)]">
+              <div className="rounded-3xl bg-white/85 backdrop-blur-xl py-8 px-6 sm:px-8">
+                <h2 className="type-heading text-2xl font-black text-slate-950">Sign in to your studio</h2>
+                <p className="mt-1 text-xs text-slate-500">Sharma Print Studio is ready with a live campaign.</p>
+                <form onSubmit={handleLogin} className="mt-6 space-y-4">
+                  <AnimatePresence>
+                    {loginError && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0 }}
+                        className="bg-red-50 border border-red-200 text-red-700 text-xs font-semibold p-3 rounded-xl"
+                      >
+                        {loginError}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">Merchant email</label>
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="w-full px-3.5 py-3 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#00b9f5] focus:border-[#00b9f5] transition-shadow"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">Password</label>
+                    <input
+                      type="password"
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-full px-3.5 py-3 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#00b9f5] focus:border-[#00b9f5] transition-shadow"
+                    />
+                  </div>
+
+                  <div className="bg-slate-50/90 p-3.5 rounded-xl border border-slate-200/80 text-[11px] text-slate-600 space-y-1">
+                    <p className="font-bold text-slate-800">Demo credentials (prefilled)</p>
+                    <p>Email: <code className="bg-white px-1.5 py-0.5 rounded border border-slate-200">sharma@printstudio.com</code></p>
+                    <p>Password: <code className="bg-white px-1.5 py-0.5 rounded border border-slate-200">sharma123</code></p>
+                  </div>
+
+                  <button type="submit" className="btn-primary tactile w-full py-3.5 px-4 rounded-xl font-bold text-sm">
+                    Enter the studio →
+                  </button>
+                </form>
+              </div>
+            </div>
+          </motion.div>
+        </main>
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 pb-16">
-      {/* Top Navbar */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div className="min-h-screen text-slate-900 pb-16">
+      {/* Translucent Frosted Top Navbar */}
+      <header className="glass-bar sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center h-16">
+          <div className="flex justify-between items-center h-16 gap-3">
             {/* Left: Brand & Merchant info */}
-            <div className="flex items-center space-x-3">
-              <span className="font-black text-xl text-slate-950 tracking-tight">MITRA</span>
-              <span className="text-xs font-bold text-[#00b9f5] bg-sky-50 px-2 py-0.5 rounded border border-sky-200">
+            <div className="flex items-center space-x-3 min-w-0">
+              <span className="brand-mark w-8 h-8 rounded-xl grid place-items-center text-white font-black text-sm shrink-0">M</span>
+              <span className="font-black text-lg text-slate-950 tracking-tight">Mitra</span>
+              <span className="text-[11px] font-bold text-[#0284c7] bg-sky-50 px-2 py-0.5 rounded-md border border-sky-200/80">
                 PAYTM
               </span>
-              <div className="h-5 w-px bg-slate-200 hidden sm:block"></div>
-              <div className="hidden sm:flex flex-col">
-                <span className="text-xs font-bold text-slate-900">{merchant.name}</span>
-                <span className="text-[10px] text-slate-400">
-                  Capacity: {merchant.capacity_per_day} shirts/day • Budget: ₹{(merchant.budget_paise / 100).toLocaleString('en-IN')}
+              <div className="h-5 w-px bg-slate-200/80 hidden sm:block" />
+              <div className="hidden sm:flex flex-col min-w-0">
+                <span className="text-xs font-bold text-slate-900 truncate">{merchant.name}</span>
+                <span className="text-[10px] text-slate-500 tabular-nums">
+                  {merchant.capacity_per_day} shirts/day • Budget ₹{(merchant.budget_paise / 100).toLocaleString('en-IN')}
                 </span>
               </div>
             </div>
 
-            {/* Right: Environment Badge & Logout */}
-            <div className="flex items-center gap-2 sm:gap-3">
+            {/* Right: Soundbox, Environment Badge & Logout */}
+            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
               <SoundboxControls sb={soundbox} />
-              <span className="hidden md:inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300">
+              <span className="hidden md:inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100/90 text-amber-900 border border-amber-300/70 type-micro">
                 SYNTHETIC DATA / MOCK PAYMENTS
               </span>
               <button
                 onClick={handleLogout}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition-all"
+                className="tactile text-xs font-semibold text-slate-600 hover:text-slate-950 bg-slate-200/60 hover:bg-slate-200 px-3 py-1.5 rounded-xl"
               >
                 Sign Out
               </button>
             </div>
           </div>
 
-          {/* Navigation Tabs */}
-          <div className="flex space-x-6 -mb-px overflow-x-auto text-xs font-bold border-t border-slate-100">
-            <button
-              onClick={() => setActiveTab('opportunities')}
-              className={`py-3 border-b-2 whitespace-nowrap transition-all ${
-                activeTab === 'opportunities'
-                  ? 'border-[#00b9f5] text-slate-950'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              🎯 Opportunities & Demand
-            </button>
-            <button
-              onClick={() => setActiveTab('studio')}
-              className={`py-3 border-b-2 whitespace-nowrap transition-all ${
-                activeTab === 'studio'
-                  ? 'border-[#00b9f5] text-slate-950'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              🛠️ Studio
-            </button>
-            <button
-              onClick={() => setActiveTab('readiness')}
-              className={`py-3 border-b-2 whitespace-nowrap transition-all ${
-                activeTab === 'readiness'
-                  ? 'border-[#00b9f5] text-slate-950'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              🛡️ Launch gate ({readiness?.readiness_score || 0}%)
-            </button>
-            <button
-              onClick={() => setActiveTab('reservations')}
-              className={`py-3 border-b-2 whitespace-nowrap transition-all ${
-                activeTab === 'reservations'
-                  ? 'border-[#00b9f5] text-slate-950'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              📋 Reservations ({reservations.length})
-            </button>
+          {/* Segmented Navigation Tabs */}
+          <div className="pb-2.5 pt-0.5 overflow-x-auto">
+            <SegmentedControl
+              layoutId="merchant-nav-tab"
+              ariaLabel="Merchant studio sections"
+              roleMode="tablist"
+              size="md"
+              value={activeTab}
+              onChange={setActiveTab}
+              options={[
+                { value: 'opportunities', label: '🎯 Opportunities & Demand' },
+                { value: 'studio', label: '🛠️ Studio' },
+                {
+                  value: 'readiness',
+                  label: (
+                    <span className="tabular-nums">
+                      🛡️ Launch gate ({readiness?.readiness_score || 0}%)
+                    </span>
+                  ),
+                },
+                {
+                  value: 'reservations',
+                  label: (
+                    <span className="tabular-nums">
+                      📋 Reservations ({reservations.length})
+                    </span>
+                  ),
+                },
+              ]}
+            />
           </div>
         </div>
       </header>
 
       {/* Main Content Area */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7">
         {activeTab !== 'opportunities' && campaigns.length > 1 && (
-          <div className="mb-4 flex items-center gap-2 text-xs">
-            <label htmlFor="campaign-picker" className="font-bold text-slate-500">Campaign</label>
+          <div className="mb-5 flex items-center gap-2.5 text-xs">
+            <label htmlFor="campaign-picker" className="type-micro font-bold uppercase text-slate-500">
+              Campaign
+            </label>
             <select
               id="campaign-picker"
               value={selectedId ?? ''}
               onChange={(e) => setSelectedId(Number(e.target.value))}
-              className="font-bold border border-slate-300 rounded-lg px-2 py-1.5 bg-white text-slate-800 max-w-full"
+              className="tactile font-bold border border-slate-300/80 rounded-xl px-3 py-1.5 bg-white text-slate-900 shadow-sm max-w-full focus:outline-none focus:ring-2 focus:ring-[#00b9f5]"
             >
               {campaigns.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -504,355 +601,379 @@ export default function MerchantApp() {
             </select>
           </div>
         )}
-        {/* ========================================================================= */}
-        {/* TAB 1: OPPORTUNITIES DASHBOARD */}
-        {/* ========================================================================= */}
-        {activeTab === 'opportunities' && (
-          <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
-              <div>
-                <h2 className="text-xl font-black text-slate-950">AI Demand Intelligence</h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  {signalStats ? `X-RAY read ${signalStats.total} customer enquiries (${signalStats.noise} were noise). ` : ''}Ranked by demand, shop capability, margin, capacity and timing. Every card links to its evidence.
-                </p>
-              </div>
-              <button
-                onClick={fetchOpportunities}
-                disabled={loadingOpps}
-                className="px-4 py-2.5 rounded-xl bg-[#00b9f5] text-slate-950 font-bold text-xs shadow-sm hover:bg-[#00a3d9] disabled:opacity-50 transition-all flex items-center space-x-1.5"
-              >
-                {loadingOpps ? (
-                  <span>Analyzing Enquiries...</span>
-                ) : (
-                  <span>Re-Scan Demand Signals ↺</span>
-                )}
-              </button>
-            </div>
 
-            {mid && (
-              <XrayInputs
-                merchantId={mid}
-                whatsappEnabled={feature(config, 'whatsapp_import')}
-                voiceEnabled={feature(config, 'voice')}
-                aiAvailable={config.ai_available}
-                onImported={onImported}
-              />
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.16, ease: 'easeOut' }}
+          >
+            {/* ========================================================================= */}
+            {/* TAB 1: OPPORTUNITIES DASHBOARD */}
+            {/* ========================================================================= */}
+            {activeTab === 'opportunities' && (
+              <div className="space-y-6">
+                <div className="surface-card relative overflow-hidden flex flex-col sm:flex-row justify-between items-start sm:items-end gap-5 p-6 sm:p-8 rounded-3xl">
+                  <ParticleField density={0.6} />
+                  <div className="blob w-72 h-72 -top-24 -right-16 bg-sky-300/30" />
+                  <div className="blob w-60 h-60 -bottom-28 left-10 bg-indigo-300/25" />
+                  <div className="relative">
+                    <p className="type-micro text-[10px] font-bold uppercase text-sky-700">X-RAY · demand intelligence</p>
+                    <h2 className="mt-1 type-display text-3xl sm:text-4xl font-black text-gradient">What your customers are asking for</h2>
+                    <p className="text-sm text-slate-500 mt-2 leading-relaxed max-w-2xl">
+                      {signalStats ? `Read ${signalStats.total} customer enquiries (${signalStats.noise} were noise). ` : ''}
+                      Ranked by demand, shop capability, margin, capacity and timing. Every card links to its evidence.
+                    </p>
+                  </div>
+                  <button
+                    onClick={fetchOpportunities}
+                    disabled={loadingOpps}
+                    className="relative btn-primary tactile px-5 py-3 rounded-xl font-bold text-xs disabled:opacity-50 flex items-center space-x-1.5 shrink-0"
+                  >
+                    {loadingOpps ? <span>Analyzing Enquiries...</span> : <span>Re-Scan Demand Signals ↺</span>}
+                  </button>
+                </div>
+
+                {mid && (
+                  <XrayInputs
+                    merchantId={mid}
+                    whatsappEnabled={feature(config, 'whatsapp_import')}
+                    voiceEnabled={feature(config, 'voice')}
+                    aiAvailable={config.ai_available}
+                    onImported={onImported}
+                  />
+                )}
+
+                {/* Opportunity Cards */}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {opportunities.map((opp, idx) => (
+                    <div
+                      key={opp.id ?? idx}
+                      className="surface-card surface-card-interactive relative overflow-hidden rounded-2xl p-5 flex flex-col justify-between"
+                    >
+                      <div className={`blob w-40 h-40 -top-14 -right-14 ${CARD_BLOBS[idx % CARD_BLOBS.length]}`} />
+                      <div className="relative">
+                        {/* Top Tag & Rank */}
+                        <div className="flex items-center justify-between mb-3">
+                          <span className="type-micro text-[10px] font-bold uppercase bg-sky-50 text-sky-800 border border-sky-200/80 px-2.5 py-0.5 rounded-full">
+                            #{idx + 1} Ranked Opportunity
+                          </span>
+                          <span className="text-xs font-mono font-bold text-slate-800 bg-slate-100 px-2.5 py-0.5 rounded-full tabular-nums">
+                            Score: {(opp.rank_score * 100).toFixed(0)}/100
+                          </span>
+                        </div>
+
+                        <h3 className="type-heading font-extrabold text-base text-slate-950 mb-1.5">
+                          {opp.title}
+                        </h3>
+                        <p className="text-xs text-slate-600 mb-3 leading-relaxed">
+                          {opp.demand_summary}
+                        </p>
+
+                        {opp.insights && (
+                          <div className="mb-3 space-y-1.5 text-[11px]">
+                            <div className="flex flex-wrap gap-1.5">
+                              <span className="bg-white/80 border border-slate-200 text-slate-700 font-semibold px-2 py-0.5 rounded-full tabular-nums">
+                                💬 {opp.insights.total_mentions} message{opp.insights.total_mentions === 1 ? '' : 's'} from{' '}
+                                <strong className="text-slate-950">{opp.insights.unique_requesters}</strong> customer{opp.insights.unique_requesters === 1 ? '' : 's'}
+                              </span>
+                              {opp.insights.event_date && (
+                                <span className="bg-white/80 border border-slate-200 text-slate-700 font-semibold px-2 py-0.5 rounded-full">
+                                  📅 Event {shortDate(opp.insights.event_date)}
+                                  {opp.insights.other_event_dates?.length ? ` (+${opp.insights.other_event_dates.length} more)` : ''}
+                                </span>
+                              )}
+                            </div>
+                            {opp.insights.cutoff_note && (
+                              <p
+                                className={`px-2.5 py-1.5 rounded-lg border leading-snug ${
+                                  opp.insights.cutoff_feasible
+                                    ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
+                                    : 'bg-amber-50/80 border-amber-200 text-amber-900'
+                                }`}
+                              >
+                                {opp.insights.cutoff_feasible ? '⏱️ ' : '⚠️ '}
+                                {opp.insights.cutoff_note}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {(() => {
+                          const fresh = opp.evidence_signal_ids.filter((id) => newEvidence.has(id))
+                          if (!fresh.length) return null
+                          const voice = fresh.filter((id) => newEvidence.get(id) === 'voice').length
+                          const wa = fresh.length - voice
+                          return (
+                            <motion.div
+                              initial={{ opacity: 0, scale: 0.94 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              transition={SPRING_CRISP}
+                              className="mb-3 inline-flex flex-wrap gap-1.5 text-[10px] font-bold"
+                            >
+                              <span className="bg-emerald-600 text-white px-2.5 py-0.5 rounded-full">+{fresh.length} new evidence</span>
+                              {wa > 0 && <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full">💬 {wa} WhatsApp</span>}
+                              {voice > 0 && <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full">🎙️ {voice} voice</span>}
+                            </motion.div>
+                          )
+                        })()}
+
+                        {/* Score Breakdown Bars */}
+                        <div className="bg-slate-50/80 backdrop-blur-sm p-3.5 rounded-xl border border-slate-200/60 mb-4 space-y-2 text-[11px]">
+                          {SCORE_METRICS.map(({ key, label }) => {
+                            const pct = Math.round(opp.score_breakdown[key] * 100)
+                            return (
+                              <div key={key} className="space-y-1">
+                                <div className="flex justify-between items-center">
+                                  <span className="text-slate-600">{label}</span>
+                                  <span className="font-mono font-semibold text-slate-900 tabular-nums">{pct}%</span>
+                                </div>
+                                <div className="h-1.5 rounded-full bg-slate-200/80 overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bar-gradient transition-all duration-500"
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Actions */}
+                      <div className="relative space-y-2 pt-3 border-t border-slate-100">
+                        <button
+                          onClick={() => openEvidenceDrawer(opp)}
+                          className="tactile w-full py-2 px-3 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-xl"
+                        >
+                          Inspect Evidence ({opp.evidence_signal_ids.length} Inquiries)
+                        </button>
+                        <button
+                          onClick={() => convertOppToCampaign(opp)}
+                          className="tactile w-full py-2.5 px-3 text-xs font-bold btn-primary rounded-xl shadow-sm"
+                        >
+                          Convert to Campaign Draft →
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
 
-            {/* Opportunity Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {opportunities.map((opp, idx) => (
-                <div
-                  key={idx}
-                  className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col justify-between hover:border-[#00b9f5] transition-all"
-                >
+            {/* ========================================================================= */}
+            {/* TAB 2: STUDIO (what-if) */}
+            {/* ========================================================================= */}
+            {activeTab === 'studio' && (
+              selectedCampaign ? (
+                <WhatIfStudio campaign={selectedCampaign} busy={busy} onSave={(patch, label) => patchCampaign(patch, label, 'save')} />
+              ) : (
+                <EmptyCampaign />
+              )
+            )}
+
+            {/* ========================================================================= */}
+            {/* TAB 3: LAUNCH GATE */}
+            {/* ========================================================================= */}
+            {activeTab === 'readiness' && (
+              selectedCampaign ? (
+                <div className="space-y-6">
+                  <GateChecklist
+                    campaign={selectedCampaign}
+                    readiness={readiness}
+                    reservations={reservations}
+                    busy={busy}
+                    message={launchMessage}
+                    lastUpdated={lastUpdated}
+                    live={liveEnabled}
+                    storefrontUrl={`${PUBLIC_BASE_URL}/c/${selectedCampaign.slug}`}
+                    onPublish={handlePublish}
+                    onLaunch={handleLaunch}
+                    onPatch={(patch, label) => patchCampaign(patch, label, 'patch')}
+                    onSimulateDeadline={feature(config, 'auto_refund') ? handleSimulateDeadline : undefined}
+                    onAcceptLoan={feature(config, 'working_capital') ? handleAcceptLoan : undefined}
+                  />
+                  {['VALIDATING', 'READY', 'APPROVED'].includes(selectedCampaign.state) && mid && feature(config, 'share_kit') && (
+                    <ShareKit campaignId={selectedCampaign.id} merchantId={mid} refreshKey={`${selectedCampaign.version}-${selectedCampaign.reserved_units}`} />
+                  )}
+                  {['APPROVED', 'IN_PRODUCTION', 'FULFILLED'].includes(selectedCampaign.state) && mid && (
+                    <ProductionPanel
+                      campaignId={selectedCampaign.id}
+                      merchantId={mid}
+                      refreshKey={`${selectedCampaign.version}-${paidRes.length}`}
+                    />
+                  )}
+                </div>
+              ) : (
+                <EmptyCampaign />
+              )
+            )}
+
+            {/* ========================================================================= */}
+            {/* TAB 4: RESERVATIONS LIST */}
+            {/* ========================================================================= */}
+            {activeTab === 'reservations' && (
+              <div className="space-y-6 overflow-x-auto">
+                <div className="surface-card flex flex-col sm:flex-row justify-between sm:items-center gap-4 p-6 rounded-2xl">
                   <div>
-                    {/* Top Tag & Rank */}
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="text-[10px] font-bold uppercase tracking-wider bg-sky-50 text-sky-800 border border-sky-200 px-2 py-0.5 rounded-full">
-                        #{idx + 1} Ranked Opportunity
-                      </span>
-                      <span className="text-xs font-mono font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
-                        Score: {(opp.rank_score * 100).toFixed(0)}/100
-                      </span>
-                    </div>
-
-                    <h3 className="font-extrabold text-base text-slate-900 mb-1.5 leading-snug">
-                      {opp.title}
-                    </h3>
-                    <p className="text-xs text-slate-600 mb-3 leading-relaxed">
-                      {opp.demand_summary}
+                    <h2 className="type-heading text-xl font-black text-slate-950">Reservations</h2>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Live pre-order bookings for {selectedCampaign?.title || 'active campaign'}.
                     </p>
-                    {(() => {
-                      const fresh = opp.evidence_signal_ids.filter((id) => newEvidence.has(id))
-                      if (!fresh.length) return null
-                      const voice = fresh.filter((id) => newEvidence.get(id) === 'voice').length
-                      const wa = fresh.length - voice
-                      return (
-                        <div className="mb-3 inline-flex flex-wrap gap-1.5 text-[10px] font-bold">
-                          <span className="bg-emerald-600 text-white px-2 py-0.5 rounded-full">+{fresh.length} new evidence</span>
-                          {wa > 0 && <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full">💬 {wa} WhatsApp</span>}
-                          {voice > 0 && <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full">🎙️ {voice} voice</span>}
-                        </div>
-                      )
-                    })()}
-
-                    {/* Score Breakdown Pills */}
-                    <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 mb-4 space-y-1.5 text-[11px]">
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Demand Volume (30%)</span>
-                        <span className="font-mono font-semibold text-slate-800">
-                          {(opp.score_breakdown.demand * 100).toFixed(0)}%
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Merchant Capability (25%)</span>
-                        <span className="font-mono font-semibold text-slate-800">
-                          {(opp.score_breakdown.capability * 100).toFixed(0)}%
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Unit Economics (20%)</span>
-                        <span className="font-mono font-semibold text-slate-800">
-                          {(opp.score_breakdown.economics * 100).toFixed(0)}%
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Capacity Fit (15%)</span>
-                        <span className="font-mono font-semibold text-slate-800">
-                          {(opp.score_breakdown.capacity * 100).toFixed(0)}%
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Fest Season Timing (10%)</span>
-                        <span className="font-mono font-semibold text-slate-800">
-                          {(opp.score_breakdown.timing * 100).toFixed(0)}%
-                        </span>
-                      </div>
-                    </div>
                   </div>
-
-                  {/* Actions */}
-                  <div className="space-y-2 pt-2 border-t border-slate-100">
-                    <button
-                      onClick={() => openEvidenceDrawer(opp)}
-                      className="w-full py-2 px-3 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-all"
-                    >
-                      Inspect Evidence ({opp.evidence_signal_ids.length} Inquiries)
-                    </button>
-                    <button
-                      onClick={() => convertOppToCampaign(opp)}
-                      className="w-full py-2 px-3 text-xs font-bold text-slate-950 bg-[#00b9f5] hover:bg-[#00a3d9] rounded-lg transition-all shadow-sm"
-                    >
-                      Convert to Campaign Draft →
-                    </button>
+                  <div className="flex flex-wrap gap-2 text-xs font-bold tabular-nums">
+                    <span className="bg-emerald-50 text-emerald-800 border border-emerald-200/80 px-3 py-1.5 rounded-xl">
+                      Paid: {paidRes.reduce((s, r) => s + r.units_reserved, 0)} units
+                    </span>
+                    <span className="bg-amber-50 text-amber-800 border border-amber-200/80 px-3 py-1.5 rounded-xl">
+                      Awaiting token: {unpaidRes.reduce((s, r) => s + r.units_reserved, 0)} units
+                    </span>
+                    <span className="bg-slate-100 text-slate-700 px-3 py-1.5 rounded-xl">
+                      Spots held: {selectedCampaign?.reserved_units || 0} / {selectedCampaign?.max_units || 0}
+                    </span>
                   </div>
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
 
-        {/* ========================================================================= */}
-        {/* TAB 2: STUDIO (what-if) */}
-        {/* ========================================================================= */}
-        {activeTab === 'studio' && (
-          selectedCampaign ? (
-            <WhatIfStudio campaign={selectedCampaign} busy={busy} onSave={(patch, label) => patchCampaign(patch, label, 'save')} />
-          ) : (
-            <EmptyCampaign />
-          )
-        )}
-
-        {/* ========================================================================= */}
-        {/* TAB 3: LAUNCH GATE */}
-        {/* ========================================================================= */}
-        {activeTab === 'readiness' && (
-          selectedCampaign ? (
-            <div className="space-y-6">
-            <GateChecklist
-              campaign={selectedCampaign}
-              readiness={readiness}
-              reservations={reservations}
-              busy={busy}
-              message={launchMessage}
-              lastUpdated={lastUpdated}
-              live={liveEnabled}
-              storefrontUrl={`${PUBLIC_BASE_URL}/c/${selectedCampaign.slug}`}
-              onPublish={handlePublish}
-              onLaunch={handleLaunch}
-              onPatch={(patch, label) => patchCampaign(patch, label, 'patch')}
-              onSimulateDeadline={feature(config, 'auto_refund') ? handleSimulateDeadline : undefined}
-              onAcceptLoan={feature(config, 'working_capital') ? handleAcceptLoan : undefined}
-            />
-            {['VALIDATING', 'READY', 'APPROVED'].includes(selectedCampaign.state) && mid && feature(config, 'share_kit') && (
-              <ShareKit campaignId={selectedCampaign.id} merchantId={mid} refreshKey={`${selectedCampaign.version}-${selectedCampaign.reserved_units}`} />
-            )}
-            {['APPROVED', 'IN_PRODUCTION', 'FULFILLED'].includes(selectedCampaign.state) && mid && (
-              <ProductionPanel
-                campaignId={selectedCampaign.id}
-                merchantId={mid}
-                refreshKey={`${selectedCampaign.version}-${paidRes.length}`}
-              />
-            )}
-            </div>
-          ) : (
-            <EmptyCampaign />
-          )
-        )}
-
-        {/* ========================================================================= */}
-        {/* TAB 4: RESERVATIONS LIST */}
-        {/* ========================================================================= */}
-        {activeTab === 'reservations' && (
-          <div className="space-y-6 overflow-x-auto">
-            <div className="flex justify-between items-center bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
-              <div>
-                <h2 className="text-xl font-black text-slate-950">Reservations</h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  Live pre-order bookings for {selectedCampaign?.title || 'active campaign'}.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2 text-xs font-bold">
-                <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-lg">
-                  Paid: {paidRes.reduce((s, r) => s + r.units_reserved, 0)} units
-                </span>
-                <span className="bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1.5 rounded-lg">
-                  Awaiting token: {unpaidRes.reduce((s, r) => s + r.units_reserved, 0)} units
-                </span>
-                <span className="bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg">
-                  Spots held: {selectedCampaign?.reserved_units || 0} / {selectedCampaign?.max_units || 0}
-                </span>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
-                  <tr>
-                    <th className="py-3 px-4">Reservation code</th>
-                    <th className="py-3 px-4">Customer</th>
-                    <th className="py-3 px-4">Phone</th>
-                    <th className="py-3 px-4">Units</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {reservations.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-400">
-                        No reservations recorded yet for this campaign.
-                      </td>
-                    </tr>
-                  ) : (
-                    reservations.map((r) => (
-                      <tr key={r.id} className="hover:bg-slate-50/50">
-                        <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                          {r.voucher_code}
-                        </td>
-                        <td className="py-3 px-4 font-semibold text-slate-800">
-                          {r.customer_name}
-                        </td>
-                        <td className="py-3 px-4 font-mono text-slate-600">
-                          {r.customer_phone}
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="font-bold">{r.units_reserved}</div>
-                          {r.sizes && <div className="text-[10px] text-slate-500 whitespace-nowrap">{sizeSummary(r.sizes)}</div>}
-                          {r.line_items && <div className="text-[10px] text-slate-400">group order</div>}
-                        </td>
-                        <td className="py-3 px-4">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${
-                              r.status === 'CONFIRMED' || r.status === 'REDEEMED'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : r.status === 'PENDING_PAYMENT'
-                                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                                  : 'bg-slate-100 text-slate-500'
-                            }`}
-                          >
-                            {r.status === 'CONFIRMED' ? '✓ Paid' : r.status === 'PENDING_PAYMENT' ? '⏳ Awaiting token' : r.status === 'REDEEMED' ? '✓ Collected' : r.status === 'REFUNDED' ? '↩️ Refunded' : r.status.toLowerCase()}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          {r.status !== 'CANCELLED' && (
-                            <button
-                              onClick={() => handleCancelReservation(r.id)}
-                              className="text-[11px] font-bold text-red-600 hover:text-red-800 bg-red-50 hover:bg-red-100 px-2.5 py-1 rounded transition-all"
-                            >
-                              Cancel & Free Spots
-                            </button>
-                          )}
-                        </td>
+                <div className="surface-card rounded-2xl overflow-hidden">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50/90 text-slate-600 font-bold border-b border-slate-200/80">
+                      <tr>
+                        <th className="py-3.5 px-4">Reservation code</th>
+                        <th className="py-3.5 px-4">Customer</th>
+                        <th className="py-3.5 px-4">Phone</th>
+                        <th className="py-3.5 px-4">Units</th>
+                        <th className="py-3.5 px-4">Status</th>
+                        <th className="py-3.5 px-4 text-right">Action</th>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {reservations.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-10 text-center text-slate-400">
+                            No reservations recorded yet for this campaign.
+                          </td>
+                        </tr>
+                      ) : (
+                        reservations.map((r) => (
+                          <tr key={r.id} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="py-3 px-4 font-mono font-bold text-slate-900">
+                              {r.voucher_code}
+                            </td>
+                            <td className="py-3 px-4 font-semibold text-slate-800">
+                              {r.customer_name}
+                            </td>
+                            <td className="py-3 px-4 font-mono text-slate-600 tabular-nums">
+                              {r.customer_phone}
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="font-bold tabular-nums">{r.units_reserved}</div>
+                              {r.sizes && <div className="text-[10px] text-slate-500 whitespace-nowrap">{sizeSummary(r.sizes)}</div>}
+                              {r.line_items && <div className="text-[10px] text-slate-400">group order</div>}
+                            </td>
+                            <td className="py-3 px-4">
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${
+                                  r.status === 'CONFIRMED' || r.status === 'REDEEMED'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                                    : r.status === 'PENDING_PAYMENT'
+                                      ? 'bg-amber-50 text-amber-800 border border-amber-200/80'
+                                      : 'bg-slate-100 text-slate-500'
+                                }`}
+                              >
+                                {r.status === 'CONFIRMED' ? '✓ Paid' : r.status === 'PENDING_PAYMENT' ? '⏳ Awaiting token' : r.status === 'REDEEMED' ? '✓ Collected' : r.status === 'REFUNDED' ? '↩️ Refunded' : r.status.toLowerCase()}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              {r.status !== 'CANCELLED' && (
+                                <button
+                                  onClick={() => handleCancelReservation(r.id)}
+                                  className="tactile text-[11px] font-bold text-red-600 hover:text-red-800 bg-red-50 hover:bg-red-100 px-2.5 py-1 rounded-lg"
+                                >
+                                  Cancel & Free Spots
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </motion.div>
+        </AnimatePresence>
       </main>
       <SoundboxToasts sb={soundbox} />
 
       {/* ========================================================================= */}
-      {/* EVIDENCE DRAWER SLIDE-OVER */}
+      {/* SWIPEABLE EVIDENCE DRAWER */}
       {/* ========================================================================= */}
-      {drawerOpen && selectedOpp && (
-        <div className="fixed inset-0 z-50 overflow-hidden">
-          <div
-            className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm transition-opacity"
-            onClick={() => setDrawerOpen(false)}
-          ></div>
-
-          <div className="fixed inset-y-0 right-0 max-w-full flex pl-10">
-            <div className="w-screen max-w-md bg-white shadow-2xl border-l border-slate-200 flex flex-col">
-              {/* Drawer Header */}
-              <div className="p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-                <div>
-                  <h3 className="font-black text-slate-900 text-base">Demand Evidence Drawer</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    {selectedOpp.title} • {selectedOpp.evidence_signal_ids.length} Signals
-                  </p>
+      <SwipeableDrawer
+        open={drawerOpen && !!selectedOpp}
+        onClose={() => setDrawerOpen(false)}
+        title="Demand Evidence Drawer"
+        subtitle={selectedOpp ? `${selectedOpp.title} • ${selectedOpp.evidence_signal_ids.length} Signals` : undefined}
+        footer={
+          selectedOpp && (
+            <button
+              onClick={() => {
+                setDrawerOpen(false)
+                convertOppToCampaign(selectedOpp)
+              }}
+              className="tactile w-full py-2.5 px-4 rounded-xl font-bold text-xs btn-primary shadow-sm"
+            >
+              Create Campaign from this Evidence →
+            </button>
+          )
+        }
+      >
+        {loadingEvidence ? (
+          <div className="py-12 text-center text-xs text-slate-400">Loading evidence signals...</div>
+        ) : (
+          [...evidenceSignals]
+            .sort((a, b) => Number(newEvidence.has(b.id)) - Number(newEvidence.has(a.id)))
+            .map((sig) => (
+              <div
+                key={sig.id}
+                className={`p-3.5 rounded-2xl border space-y-1.5 transition-colors ${
+                  newEvidence.has(sig.id)
+                    ? 'border-emerald-300 bg-emerald-50/90'
+                    : 'border-slate-200/80 bg-white/80'
+                }`}
+              >
+                <div className="flex justify-between items-center text-[10px]">
+                  <span className="font-mono font-bold text-slate-500 tabular-nums">
+                    Signal #{sig.id}
+                    {newEvidence.has(sig.id) && (
+                      <span className="ml-1.5 bg-emerald-600 text-white px-1.5 py-0.5 rounded-full font-sans">NEW</span>
+                    )}
+                  </span>
+                  <span className="type-micro bg-sky-100/90 text-sky-800 px-2 py-0.5 rounded-full font-bold uppercase">
+                    {sig.source}
+                  </span>
                 </div>
-                <button
-                  onClick={() => setDrawerOpen(false)}
-                  className="w-8 h-8 rounded-full bg-slate-200 hover:bg-slate-300 font-bold flex items-center justify-center text-slate-700"
-                >
-                  ✕
-                </button>
-              </div>
-
-              {/* Drawer Content */}
-              <div className="flex-1 overflow-y-auto p-5 space-y-3">
-                {loadingEvidence ? (
-                  <div className="py-12 text-center text-xs text-slate-400">Loading evidence signals...</div>
-                ) : (
-                  [...evidenceSignals].sort((a, b) => Number(newEvidence.has(b.id)) - Number(newEvidence.has(a.id))).map((sig) => (
-                    <div
-                      key={sig.id}
-                      className={`p-3.5 rounded-xl border space-y-1.5 ${newEvidence.has(sig.id) ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-slate-50'}`}
-                    >
-                      <div className="flex justify-between items-center text-[10px]">
-                        <span className="font-mono font-bold text-slate-500">
-                          Signal #{sig.id}
-                          {newEvidence.has(sig.id) && <span className="ml-1.5 bg-emerald-600 text-white px-1.5 py-0.5 rounded font-sans">NEW</span>}
-                        </span>
-                        <span className="bg-sky-100 text-sky-800 px-1.5 py-0.5 rounded font-semibold uppercase">
-                          {sig.source}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-800 leading-relaxed font-sans">
-                        "{sig.raw_text}"
-                      </p>
-                      <div className="flex items-center space-x-3 text-[11px] text-slate-500 pt-1 border-t border-slate-100">
-                        {sig.detected_quantity && (
-                          <span>Qty: <strong>{sig.detected_quantity}</strong></span>
-                        )}
-                        {sig.intent_score > 0 && <span>Intent Score: <strong>{sig.intent_score}/100</strong></span>}
-                      </div>
-                    </div>
-                  ))
+                <p className="text-xs text-slate-800 leading-relaxed font-sans">“{sig.raw_text}”</p>
+                {(sig.detected_quantity || sig.intent_score > 0) && (
+                  <div className="flex items-center space-x-3 text-[11px] text-slate-500 pt-1.5 border-t border-slate-100 tabular-nums">
+                    {sig.detected_quantity && (
+                      <span>
+                        Qty: <strong className="text-slate-700">{sig.detected_quantity}</strong>
+                      </span>
+                    )}
+                    {sig.intent_score > 0 && (
+                      <span>
+                        Intent Score: <strong className="text-slate-700">{sig.intent_score}/100</strong>
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
-
-              {/* Drawer Footer */}
-              <div className="p-4 border-t border-slate-200 bg-slate-50">
-                <button
-                  onClick={() => {
-                    setDrawerOpen(false)
-                    convertOppToCampaign(selectedOpp)
-                  }}
-                  className="w-full py-2.5 px-4 rounded-xl font-bold text-xs text-slate-950 bg-[#00b9f5] hover:bg-[#00a3d9] transition-all"
-                >
-                  Create Campaign from this Evidence →
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+            ))
+        )}
+      </SwipeableDrawer>
     </div>
   )
 }

@@ -5,11 +5,13 @@ import type { LoanOffer } from '../lib/types'
  *  Amounts and eligibility come from backend/app/engine/working_capital.py; nothing is computed here. */
 export default function LoanOfferCard({ offer, busy, onAccept }: { offer: LoanOffer; busy?: string | null; onAccept: (amountPaise: number) => void }) {
   return (
-    <div className="bg-white rounded-2xl border border-sky-200 p-5 text-xs text-slate-700">
+    <div className="surface-card relative overflow-hidden rounded-2xl p-5 text-xs text-slate-700">
+      <div className="blob w-48 h-48 -top-16 -right-12 bg-sky-300/35" />
+      <div className="relative">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-wider text-sky-700">Paytm Merchant Finance · demo</p>
-          <h3 className="text-base font-black text-slate-950 mt-0.5">
+          <h3 className="type-heading text-lg font-black text-gradient mt-0.5">
             {offer.eligible ? `Working capital of ${rupees(offer.amount_paise)} available` : 'Working capital not available yet'}
           </h3>
         </div>
@@ -27,19 +29,20 @@ export default function LoanOfferCard({ offer, busy, onAccept }: { offer: LoanOf
         <button
           disabled={!!busy}
           onClick={() => onAccept(offer.amount_paise)}
-          className="mt-3 w-full sm:w-auto px-4 py-2.5 rounded-xl bg-sky-600 text-white font-bold text-xs hover:bg-sky-700 disabled:opacity-50"
+          className="btn-primary tactile mt-3 w-full sm:w-auto px-5 py-3 rounded-xl font-bold text-xs disabled:opacity-50"
         >
           {busy === 'loan' ? 'Accepting…' : `Accept demo advance of ${rupees(offer.amount_paise)}`}
         </button>
       )}
       <p className="mt-2 text-[10px] text-slate-500">{offer.disclaimer}</p>
+      </div>
     </div>
   )
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-xl bg-slate-50 border border-slate-200 px-2 py-2">
+    <div className="rounded-xl bg-white/70 backdrop-blur-sm border border-slate-200/80 px-2 py-2">
       <dt className="text-[10px] text-slate-500">{label}</dt>
       <dd className="font-extrabold text-slate-900 tabular-nums">{value}</dd>
     </div>
