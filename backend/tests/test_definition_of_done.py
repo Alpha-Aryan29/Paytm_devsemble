@@ -147,6 +147,7 @@ def db_session():
         yield session
     finally:
         session.close()
+        session.get_bind().dispose()  # release SQLite file handle (required on Windows)
         if os.path.exists(tmp_path):
             os.unlink(tmp_path)
 

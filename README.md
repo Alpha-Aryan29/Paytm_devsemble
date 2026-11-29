@@ -80,6 +80,13 @@ cd ../frontend
 npm install
 ```
 
+**Windows (no `make`)**: use the PowerShell equivalent, e.g.
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\dev.ps1 install
+powershell -ExecutionPolicy Bypass -File scripts\dev.ps1 test
+powershell -ExecutionPolicy Bypass -File scripts\dev.ps1 start
+```
+
 ### 2. Configuration
 Copy `.env.example` to `.env` in `backend/`:
 ```bash
