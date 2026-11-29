@@ -118,6 +118,8 @@ class Campaign(Base):
     production_days = Column(Integer, default=1, nullable=False)
 
     costs_verified = Column(Boolean, default=False, nullable=False)
+    # Accepted demo working capital (engine/working_capital.py); added to the merchant budget in the cash gate.
+    approved_credit_paise = Column(Integer, default=0, server_default="0", nullable=False)
     approved_version = Column(Integer, nullable=True)
 
     starts_at = Column(DateTime(timezone=True), nullable=True)
@@ -198,6 +200,21 @@ class Reservation(Base):
     campaign = relationship("Campaign", back_populates="reservations")
     merchant = relationship("Merchant", back_populates="reservations")
     payment_events = relationship("PaymentEvent", back_populates="reservation")
+
+
+class WorkingCapitalFacility(Base):
+    """An accepted demo working-capital advance (never a real loan; no lending API is called)."""
+    __tablename__ = "working_capital_facilities"
+
+    id = Column(Integer, primary_key=True, index=True)
+    # "wc:<campaign id>:<credit before>" -> two concurrent accepts of the same offer cannot both land
+    facility_key = Column(String(100), unique=True, index=True, nullable=False)
+    campaign_id = Column(Integer, ForeignKey("campaigns.id"), nullable=False, index=True)
+    merchant_id = Column(Integer, ForeignKey("merchants.id"), nullable=False, index=True)
+    amount_paise = Column(Integer, nullable=False)
+    pipeline_paise = Column(Integer, nullable=False)
+    status = Column(String(30), default="ACCEPTED", nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class PaymentEvent(Base):

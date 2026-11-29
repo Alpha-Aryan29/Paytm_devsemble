@@ -1,4 +1,5 @@
 import { rupees } from '../lib/api'
+import LoanOfferCard from './LoanOfferCard'
 import type { Campaign, CampaignPatch, ReadinessData, Reservation } from '../lib/types'
 
 const GATE_ORDER: { key: string; label: string }[] = [
@@ -25,6 +26,8 @@ interface Props {
   onPatch: (patch: CampaignPatch, label: string) => void
   /** FEATURE_AUTO_REFUND: demo button that treats the booking deadline as reached now. */
   onSimulateDeadline?: () => void
+  /** FEATURE_WORKING_CAPITAL: accept the demo advance shown when the cash gate fails. */
+  onAcceptLoan?: (amountPaise: number) => void
 }
 
 export default function GateChecklist(p: Props) {
@@ -126,6 +129,10 @@ export default function GateChecklist(p: Props) {
             )
           })}
       </div>
+
+      {p.onAcceptLoan && r?.loan_offer && !launched && !expired && (
+        <LoanOfferCard offer={r.loan_offer} busy={p.busy} onAccept={p.onAcceptLoan} />
+      )}
 
       {p.onSimulateDeadline && !launched && !expired && isLive && (
         <details className="bg-white rounded-2xl border border-dashed border-slate-300 p-4 text-xs text-slate-600">

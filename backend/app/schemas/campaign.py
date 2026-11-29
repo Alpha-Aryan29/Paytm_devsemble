@@ -81,6 +81,9 @@ class ReadinessResponse(BaseModel):
     projected_margin_paise: int
     pending_units: int = 0
     gates: Dict[str, Any]
+    credit_paise: int = 0
+    # Present only when the cash gate fails and FEATURE_WORKING_CAPITAL is on
+    loan_offer: Optional["LoanOfferResponse"] = None
 
 
 class LaunchPlanResponse(BaseModel):
@@ -301,4 +304,39 @@ class RefundGuarantee(BaseModel):
     token_paise: int
     refunded: bool = False
 
+class LoanOfferResponse(BaseModel):
+    campaign_id: int
+    eligible: bool
+    amount_paise: int
+    shortfall_paise: int
+    pipeline_paise: int
+    limit_paise: int
+    credit_paise: int  # already accepted
+    reason: str
+    disclaimer: str
+    payments: str = "MOCK"
+
+
+class AcceptLoanRequest(BaseModel):
+    merchant_id: Optional[int] = None
+    amount_paise: int  # must equal the current offer (stale offers are rejected)
+
+    @field_validator("amount_paise")
+    @classmethod
+    def _positive(cls, v):
+        if v <= 0:
+            raise ValueError("amount_paise must be positive")
+        return v
+
+
+class AcceptLoanResponse(BaseModel):
+    campaign_id: int
+    action: str  # ACCEPTED | ALREADY_ACCEPTED
+    credit_paise: int
+    facility_id: Optional[int] = None
+    disclaimer: str
+    payments: str = "MOCK"
+
+
 PublicCampaignResponse.model_rebuild()
+ReadinessResponse.model_rebuild()

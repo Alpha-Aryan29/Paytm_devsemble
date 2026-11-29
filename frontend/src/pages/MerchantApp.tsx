@@ -306,6 +306,20 @@ export default function MerchantApp() {
     })
   }
 
+  // Demo (ENV=MOCK): accept the working-capital advance offered for the cash gate. No real lending API.
+  const handleAcceptLoan = (amountPaise: number) => {
+    if (!window.confirm(`Accept a demo working-capital advance of ${rupees(amountPaise)}? It is a demo offer, not a credit decision.`)) return
+    return withBusy('loan', async () => {
+      if (!selectedId) return
+      const out = await api<{ action: string; credit_paise: number }>(
+        `/api/campaigns/${selectedId}/loan-offer/accept`,
+        { method: 'POST', body: { amount_paise: amountPaise }, merchantId: mid },
+      )
+      setLaunchMessage(`🏦 Demo working capital ${out.action === 'ACCEPTED' ? 'accepted' : 'already accepted'}: ${rupees(out.credit_paise)} added to your cash for this batch.`)
+      await refreshLive()
+    })
+  }
+
   const handleCancelReservation = async (reservationId: number) => {
     if (!selectedId) return
     if (!window.confirm('Cancel this reservation? This frees spots and re-runs the launch gate.')) return
@@ -649,6 +663,7 @@ export default function MerchantApp() {
               onLaunch={handleLaunch}
               onPatch={(patch, label) => patchCampaign(patch, label, 'patch')}
               onSimulateDeadline={feature(config, 'auto_refund') ? handleSimulateDeadline : undefined}
+              onAcceptLoan={feature(config, 'working_capital') ? handleAcceptLoan : undefined}
             />
             {['VALIDATING', 'READY', 'APPROVED'].includes(selectedCampaign.state) && mid && feature(config, 'share_kit') && (
               <ShareKit campaignId={selectedCampaign.id} merchantId={mid} refreshKey={`${selectedCampaign.version}-${selectedCampaign.reserved_units}`} />

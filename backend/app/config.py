@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     FEATURE_HINDI: bool = True
     # Deadline auto-refund of advance tokens when the launch gate fails (+ storefront guarantee badge)
     FEATURE_AUTO_REFUND: bool = True
+    # Demo working-capital offer when paid demand is proven but the cash gate fails (no real lending API)
+    FEATURE_WORKING_CAPITAL: bool = True
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

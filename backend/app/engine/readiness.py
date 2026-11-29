@@ -67,6 +67,7 @@ class ReadinessReport:
     unit_contribution_paise: int
     projected_margin_paise: int
     pending_units: int = 0  # reserved but advance token not yet paid; never counted as demand
+    credit_paise: int = 0  # accepted demo working capital, counted as available cash
 
 
 def _get_val(obj: Any, key: str, default: Any = None) -> Any:
@@ -99,6 +100,8 @@ def evaluate_readiness(
     production_days = _get_val(campaign, "production_days", 1) or 1
     
     merchant_budget = _get_val(merchant, "budget_paise", 0)
+    credit_paise = int(_get_val(campaign, "approved_credit_paise", 0) or 0)
+    available_cash = merchant_budget + credit_paise
     merchant_capacity_per_day = _get_val(merchant, "capacity_per_day", 0)
     total_capacity = merchant_capacity_per_day * production_days
 
@@ -172,9 +175,15 @@ def evaluate_readiness(
     # Target units cash requirement is checked
     eval_units = max(target_units, confirmed_units)
     required_cash_paise = fixed_cost_paise + (eval_units * cost_paise if cost_paise else 0)
-    cash_passed = required_cash_paise <= merchant_budget
+    cash_passed = required_cash_paise <= available_cash
 
-    if cash_passed:
+    if credit_paise:
+        cash_reason = (
+            f"Required cash {format_rupees(required_cash_paise)} "
+            f"{'<=' if cash_passed else 'exceeds'} budget {format_rupees(merchant_budget)} "
+            f"+ working capital {format_rupees(credit_paise)} = {format_rupees(available_cash)}"
+        )
+    elif cash_passed:
         cash_reason = (
             f"Required cash {required_cash_paise} paise (₹{required_cash_paise // 100:,}) "
             f"<= budget {merchant_budget} paise (₹{merchant_budget // 100:,})"
@@ -192,6 +201,8 @@ def evaluate_readiness(
         details={
             "required_cash_paise": required_cash_paise,
             "merchant_budget_paise": merchant_budget,
+            "credit_paise": credit_paise,
+            "available_cash_paise": available_cash,
         },
     )
 
@@ -236,7 +247,7 @@ def evaluate_readiness(
         confirmed_units=confirmed_units,
         target_units=target_units,
         required_cash_paise=required_cash_paise,
-        merchant_budget=merchant_budget,
+        merchant_budget=available_cash,
         capacity_per_day=merchant_capacity_per_day,
         production_days=production_days,
         total_capacity=total_capacity,
@@ -262,6 +273,7 @@ def evaluate_readiness(
         unit_contribution_paise=unit_contrib,
         projected_margin_paise=projected_margin,
         pending_units=pending_units,
+        credit_paise=credit_paise,
     )
 
 
