@@ -82,7 +82,7 @@ def create_public_reservation(
     if not payload.consent:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Customer consent is required to reserve voucher.",
+            detail="Customer consent is required to reserve.",
         )
 
     # Fetch campaign
@@ -189,7 +189,7 @@ def create_public_reservation(
             idempotency_key=reservation.idempotency_key,
             consent_at=reservation.consent_at,
             created_at=reservation.created_at,
-            message="Reservation confirmed! Voucher locked via Paytm Mock Payment.",
+            message="Reservation confirmed! Advance token recorded (demo payment, ENV=MOCK).",
         )
     except HTTPException:
         db.rollback()

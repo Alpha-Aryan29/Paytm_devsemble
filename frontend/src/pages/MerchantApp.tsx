@@ -286,7 +286,7 @@ export default function MerchantApp() {
           </div>
           <h2 className="text-2xl font-black text-slate-900">Merchant Growth Studio</h2>
           <p className="mt-1 text-xs text-slate-500">
-            Sign in to analyze inventory turns, simulate margins, and launch flash campaigns.
+            Sign in to spot unmet demand, test it with paid reservations, and launch only when the numbers work.
           </p>
         </div>
 
@@ -399,7 +399,7 @@ export default function MerchantApp() {
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
-              🛠️ Launch Studio & Economics
+              🛠️ Studio
             </button>
             <button
               onClick={() => setActiveTab('readiness')}
@@ -409,7 +409,7 @@ export default function MerchantApp() {
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
-              🛡️ Readiness Gates ({readiness?.readiness_score || 0}%)
+              🛡️ Launch gate ({readiness?.readiness_score || 0}%)
             </button>
             <button
               onClick={() => setActiveTab('reservations')}
@@ -591,7 +591,7 @@ export default function MerchantApp() {
           <div className="space-y-6">
             <div className="flex justify-between items-center bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
               <div>
-                <h2 className="text-xl font-black text-slate-950">Voucher Reservations</h2>
+                <h2 className="text-xl font-black text-slate-950">Reservations</h2>
                 <p className="text-xs text-slate-500 mt-1">
                   Live pre-order bookings for {selectedCampaign?.title || 'active campaign'}.
                 </p>
@@ -605,7 +605,7 @@ export default function MerchantApp() {
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                   <tr>
-                    <th className="py-3 px-4">Voucher Code</th>
+                    <th className="py-3 px-4">Reservation code</th>
                     <th className="py-3 px-4">Customer</th>
                     <th className="py-3 px-4">Phone</th>
                     <th className="py-3 px-4">Units</th>

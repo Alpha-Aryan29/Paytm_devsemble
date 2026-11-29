@@ -1,6 +1,6 @@
-# MITRA — Paytm Merchant Growth AI
+# Paytm Mitra — demand validation for small merchants
 
-MITRA is an AI-powered merchant growth MVP built for Paytm, enabling merchants to analyze inventory turns, generate targeted flash campaigns, simulate margins deterministically, and offer high-converting voucher flash sales with atomic reservation guarantees.
+Paytm Mitra helps a small merchant validate demand before producing anything. X-RAY turns customer enquiries (WhatsApp, walk-ins, voice notes) into ranked opportunities with evidence; Studio turns one into a priced campaign with a what-if simulator; a public storefront collects reservations backed by a small UPI advance token (mocked); and a deterministic launch gate (demand, margin, cash, capacity, costs) decides when the campaign can launch and generates the production plan.
 
 ---
 
@@ -11,7 +11,7 @@ MITRA is an AI-powered merchant growth MVP built for Paytm, enabling merchants t
 3. **Pydantic Validation & Evidence Checks**: Every AI output is validated against strict Pydantic schemas, and evidence IDs must exist in the database or the payload is rejected.
 4. **Public Storefront Privacy**: Public endpoints never expose merchant margins, acquisition costs, or customer lists.
 5. **Multi-Tenant Merchant Isolation**: Every merchant endpoint strictly enforces ownership (merchant A cannot access merchant B).
-6. **Atomic & Idempotent Reservations**: Voucher reservation creation is atomic (DB transactions) and idempotent (using idempotency keys).
+6. **Atomic & Idempotent Reservations**: Reservation creation is atomic (DB transactions) and idempotent (using idempotency keys).
 7. **Mock Payment Adapter**: Payments are isolated behind a mock adapter clearly labeled as `ENV=MOCK` across the UI and API.
 8. **Automated Testing**: All logic in `engine/` is accompanied by automated tests using `pytest`.
 9. **Single Unified Backend**: A single FastAPI backend without microservice complexity.

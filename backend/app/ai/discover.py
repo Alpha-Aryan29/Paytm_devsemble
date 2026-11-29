@@ -200,7 +200,7 @@ def discover_opportunities(
         meta = category_metadata.get(
             item_cat,
             {
-                "title": f"Custom {item_cat.replace('_', ' ').title()} Flash Campaign",
+                "title": f"Custom {item_cat.replace('_', ' ').title()} Campaign",
                 "desc": f"Aggregated customer demand for {item_cat}.",
                 "default_unit_qty": 25,
             },

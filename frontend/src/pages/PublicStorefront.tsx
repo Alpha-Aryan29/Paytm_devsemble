@@ -158,7 +158,7 @@ export default function PublicStorefront() {
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
         <div className="text-center space-y-3">
           <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#00b9f5] mx-auto"></div>
-          <p className="text-sm font-medium text-slate-600">Loading flash pre-order offer...</p>
+          <p className="text-sm font-medium text-slate-600">Loading campaign...</p>
         </div>
       </div>
     )
@@ -172,7 +172,7 @@ export default function PublicStorefront() {
             !
           </div>
           <h2 className="text-lg font-bold text-slate-900 mb-2">Campaign Unavailable</h2>
-          <p className="text-sm text-slate-600 mb-6">{fetchError || 'This flash campaign could not be loaded.'}</p>
+          <p className="text-sm text-slate-600 mb-6">{fetchError || 'This campaign could not be loaded.'}</p>
           <Link
             to="/"
             className="inline-flex items-center justify-center px-4 py-2 border border-slate-300 text-sm font-semibold rounded-lg text-slate-700 bg-white hover:bg-slate-50"
@@ -195,7 +195,7 @@ export default function PublicStorefront() {
       <div className="bg-amber-500 text-slate-950 font-bold px-4 py-2.5 text-center text-xs tracking-wide uppercase border-b border-amber-600 shadow-sm flex flex-wrap items-center justify-center gap-2">
         <div className="flex items-center space-x-1.5">
           <span className="inline-block w-2 h-2 rounded-full bg-slate-950 animate-pulse"></span>
-          <span>Reservation only. No payment taken.</span>
+          <span>Demo payment · ENV=MOCK · no real money moves</span>
         </div>
         <span className="text-[10px] bg-slate-950 text-amber-300 font-extrabold px-2 py-0.5 rounded font-mono border border-amber-400">
           SYNTHETIC DATA / MOCK PAYMENTS
@@ -224,7 +224,7 @@ export default function PublicStorefront() {
         <div className="p-5 border-b border-slate-100 bg-gradient-to-b from-sky-50/50 to-white">
           <div className="flex items-center space-x-2 mb-2.5">
             <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-red-600 text-white animate-pulse">
-              Flash Pre-Order
+              Pre-order campaign
             </span>
             <span className="text-xs font-medium text-slate-500">{campaign.item_name}</span>
           </div>
@@ -254,7 +254,7 @@ export default function PublicStorefront() {
             )}
           </div>
           <p className="text-[11px] text-slate-500">
-            Lock group discount with ₹{(depositPaise / 100).toFixed(0)} deposit. No payment taken today. Sizing confirmed before print batch.
+            Reserve with a ₹{(depositPaise / 100).toFixed(0)} advance token. Pay the balance at pickup. Printing starts only when the batch is confirmed.
           </p>
         </div>
 
@@ -306,13 +306,13 @@ export default function PublicStorefront() {
           <div className="m-5 p-5 bg-emerald-50 border-2 border-emerald-500 rounded-2xl text-slate-900 shadow-sm animate-fadeIn">
             <div className="flex items-center space-x-2 text-emerald-800 font-bold text-base mb-1">
               <span className="text-xl">✓</span>
-              <span>Voucher Reservation Confirmed!</span>
+              <span>Reservation confirmed!</span>
             </div>
             <p className="text-xs text-emerald-700 mb-4">{successData.message}</p>
 
             <div className="bg-white p-4 rounded-xl border border-emerald-200 space-y-2.5">
               <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-                <span className="text-xs text-slate-500">Voucher Code</span>
+                <span className="text-xs text-slate-500">Reservation code</span>
                 <span className="font-mono font-black text-sm text-slate-900 bg-slate-100 px-2 py-0.5 rounded border border-slate-300">
                   {successData.voucher_code}
                 </span>
@@ -326,13 +326,13 @@ export default function PublicStorefront() {
                 <span className="font-semibold text-slate-800">{successData.units_reserved} Piece(s)</span>
               </div>
               <div className="flex justify-between text-xs">
-                <span className="text-slate-500">Deposit Charged</span>
+                <span className="text-slate-500">Advance token (demo)</span>
                 <span className="font-bold text-emerald-600">₹0 (Mock Verified)</span>
               </div>
             </div>
 
             <p className="text-[11px] text-emerald-800 mt-3 text-center">
-              Show this voucher code at Sharma Print Studio or reply on WhatsApp to confirm size specs.
+              Show this reservation code at Sharma Print Studio or reply on WhatsApp to confirm size specs.
             </p>
           </div>
         )}
@@ -352,7 +352,7 @@ export default function PublicStorefront() {
         {/* Reservation Form */}
         <div className="p-5 flex-1">
           <h2 className="text-sm font-bold text-slate-950 uppercase tracking-wide mb-3 flex items-center justify-between">
-            <span>Reserve Your Voucher</span>
+            <span>Reserve yours</span>
             <span className="text-[11px] font-normal text-slate-400">Step 1 of 1</span>
           </h2>
 
@@ -360,7 +360,7 @@ export default function PublicStorefront() {
             <div className="bg-red-50 border border-red-200 rounded-xl p-5 text-center text-red-700">
               <p className="font-bold text-sm mb-1">Batch Sold Out</p>
               <p className="text-xs text-red-600">
-                All pre-order vouchers for this flash drop have been claimed. Check back for the next print run.
+                Every spot in this batch is reserved. Check back for the next print run.
               </p>
             </div>
           ) : (
@@ -418,7 +418,7 @@ export default function PublicStorefront() {
                     +
                   </button>
                   <span className="text-xs text-slate-400 ml-2">
-                    Total: ₹{((campaign.target_price_paise * quantity) / 100).toLocaleString('en-IN')}
+                    Order value: ₹{((campaign.target_price_paise * quantity) / 100).toLocaleString('en-IN')}
                   </span>
                 </div>
               </div>
@@ -485,8 +485,8 @@ export default function PublicStorefront() {
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#00b9f5] focus:ring-[#00b9f5]"
                   />
                   <span className="text-xs text-slate-600 leading-snug">
-                    I understand this is a <strong>reservation voucher only</strong>. No money is charged right now.
-                    Balance will be settled at pickup or delivery.
+                    I agree to pay a <strong>₹{(depositPaise / 100).toFixed(0)} advance token</strong> (demo payment) to reserve.
+                    I pay the balance at pickup, and get the token back if the batch doesn't go ahead.
                   </span>
                 </label>
               </div>
@@ -498,9 +498,9 @@ export default function PublicStorefront() {
                 className="w-full py-3.5 px-4 rounded-xl font-bold text-sm text-slate-950 bg-[#00b9f5] hover:bg-[#00a3d9] disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed shadow-sm transition-all flex items-center justify-center space-x-2"
               >
                 {submitting ? (
-                  <span>Securing Voucher...</span>
+                  <span>Reserving...</span>
                 ) : (
-                  <span>Lock My Reservation Voucher</span>
+                  <span>Reserve with advance token</span>
                 )}
               </button>
             </form>
