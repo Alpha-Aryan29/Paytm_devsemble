@@ -251,3 +251,22 @@ class ProductionPlanResponse(BaseModel):
     total_material_cost_paise: int
     supplier: Optional[SupplierOrderOut] = None
     report: Dict[str, int]
+
+
+class ShareMessage(BaseModel):
+    lang: str
+    text: str
+    whatsapp_url: str
+
+
+class ShareKitResponse(BaseModel):
+    campaign_id: int
+    storefront_url: str
+    messages: List[ShareMessage]
+    title: str
+    item_name: str
+    merchant_name: str
+    price_paise: int
+    token_paise: int
+    spots_left: int
+    ends_at: Optional[datetime] = None

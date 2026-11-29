@@ -2,7 +2,9 @@ import { useEffect, useRef } from 'react'
 
 /**
  * Call `fn` immediately and then every `intervalMs` while `enabled`.
- * Skips a tick if the previous call is still running, and pauses while the tab is hidden.
+ * Skips a tick if the previous call is still running.
+ * It keeps polling while the tab is hidden on purpose: the soundbox must still announce bookings
+ * when the dashboard window is in the background during a demo (calls are cheap and local).
  */
 export function usePolling(fn: () => Promise<unknown> | void, intervalMs: number, enabled: boolean) {
   const fnRef = useRef(fn)
@@ -13,7 +15,7 @@ export function usePolling(fn: () => Promise<unknown> | void, intervalMs: number
     let busy = false
     let stopped = false
     const tick = async () => {
-      if (busy || stopped || document.hidden) return
+      if (busy || stopped) return
       busy = true
       try {
         await fnRef.current()

@@ -14,6 +14,8 @@ from app.ai.copy import generate_campaign_copy
 from app.ai.supplier_copy import polish_supplier_message
 from app.config import settings
 from app.engine.economics import contribution_report
+from app.services.share_kit import share_messages, storefront_url, valid_origin
+from app.services.share_kit import whatsapp_url as share_whatsapp_url
 from app.engine.production_plan import (
     blanks_needed_by,
     build_supplier_order,
@@ -37,6 +39,8 @@ from app.schemas.campaign import (
     ProductionPlanResponse,
     ProductionTaskOut,
     ReadinessResponse,
+    ShareKitResponse,
+    ShareMessage,
     SupplierOrderOut,
 )
 
@@ -598,4 +602,46 @@ def get_production_plan(
         total_material_cost_paise=plan.total_material_cost_paise,
         supplier=supplier,
         report=report,
+    )
+
+
+@router.get("/{campaign_id}/share-kit", response_model=ShareKitResponse)
+def get_share_kit(
+    campaign_id: int,
+    origin: str = Query(..., description="Public base URL of the storefront, e.g. http://192.168.1.5:5173"),
+    merchant_id: Optional[int] = Query(None),
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
+    db: Session = Depends(get_db),
+):
+    """WhatsApp share kit for a live campaign: EN + HI messages with the storefront link and deadline."""
+    if not settings.FEATURE_SHARE_KIT:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Share kit is switched off.")
+    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
+    if not campaign:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
+    _verify_merchant_ownership(db, campaign, resolve_merchant_id(x_merchant_id, merchant_id))
+    if campaign.state not in ("VALIDATING", "READY", "APPROVED"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Publish the storefront first.")
+    if not valid_origin(origin):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="origin must look like http(s)://host[:port]")
+
+    merchant = db.query(Merchant).filter(Merchant.id == campaign.merchant_id).first()
+    url = storefront_url(origin, campaign.slug)
+    spots_left = max(0, campaign.max_units - campaign.reserved_units)
+    texts = share_messages(
+        title=campaign.title, item_name=campaign.item_name, merchant_name=merchant.name,
+        price_paise=campaign.target_price_paise, token_paise=campaign.voucher_deposit_paise,
+        spots_left=spots_left, ends_at=campaign.ends_at, url=url,
+    )
+    return ShareKitResponse(
+        campaign_id=campaign.id,
+        storefront_url=url,
+        messages=[ShareMessage(lang=k, text=v, whatsapp_url=share_whatsapp_url(v)) for k, v in texts.items()],
+        title=campaign.title,
+        item_name=campaign.item_name,
+        merchant_name=merchant.name,
+        price_paise=campaign.target_price_paise,
+        token_paise=campaign.voucher_deposit_paise,
+        spots_left=spots_left,
+        ends_at=campaign.ends_at,
     )

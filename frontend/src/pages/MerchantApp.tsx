@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import GateChecklist from '../components/GateChecklist'
 import ProductionPanel from '../components/ProductionPanel'
+import ShareKit, { PUBLIC_BASE_URL } from '../components/ShareKit'
 import { SoundboxControls, SoundboxToasts, useSoundbox } from '../components/Soundbox'
 import { sizeSummary } from '../lib/sizes'
 import WhatIfStudio from '../components/WhatIfStudio'
@@ -88,6 +89,8 @@ export default function MerchantApp() {
   const selectedCampaign = campaigns.find((c) => c.id === selectedId) || null
   const [readiness, setReadiness] = useState<ReadinessData | null>(null)
   const [reservations, setReservations] = useState<Reservation[]>([])
+  // Which campaign the current reservations list was fetched for (null while switching/loading)
+  const [reservationsFor, setReservationsFor] = useState<number | null>(null)
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
   const [launchMessage, setLaunchMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -162,6 +165,7 @@ export default function MerchantApp() {
     ])
     setReadiness(r)
     setReservations(res)
+    setReservationsFor(selectedId)
     await fetchCampaigns()
     setLastUpdated(new Date())
   }, [mid, selectedId, fetchCampaigns])
@@ -180,6 +184,7 @@ export default function MerchantApp() {
     lastSelected.current = selectedId
     setReadiness(null)
     setReservations([])
+    setReservationsFor(null)
     setLaunchMessage(null)
     refreshLive().catch(() => {})
   }, [selectedId, refreshLive])
@@ -188,7 +193,7 @@ export default function MerchantApp() {
   usePolling(refreshLive, POLL_MS, liveEnabled && !!mid && !!selectedId)
 
   // Soundbox: announce newly paid reservations (FEATURE_SOUNDBOX)
-  const soundbox = useSoundbox(selectedCampaign, reservations, feature(config, 'soundbox'))
+  const soundbox = useSoundbox(selectedCampaign, reservationsFor === selectedId ? reservations : null, feature(config, 'soundbox'))
   const paidRes = reservations.filter((r) => r.status === 'CONFIRMED' || r.status === 'REDEEMED')
   const unpaidRes = reservations.filter((r) => r.status === 'PENDING_PAYMENT')
 
@@ -621,11 +626,14 @@ export default function MerchantApp() {
               message={launchMessage}
               lastUpdated={lastUpdated}
               live={liveEnabled}
-              storefrontUrl={`${window.location.origin}/c/${selectedCampaign.slug}`}
+              storefrontUrl={`${PUBLIC_BASE_URL}/c/${selectedCampaign.slug}`}
               onPublish={handlePublish}
               onLaunch={handleLaunch}
               onPatch={(patch, label) => patchCampaign(patch, label, 'patch')}
             />
+            {['VALIDATING', 'READY', 'APPROVED'].includes(selectedCampaign.state) && mid && feature(config, 'share_kit') && (
+              <ShareKit campaignId={selectedCampaign.id} merchantId={mid} refreshKey={`${selectedCampaign.version}-${selectedCampaign.reserved_units}`} />
+            )}
             {['APPROVED', 'IN_PRODUCTION', 'FULFILLED'].includes(selectedCampaign.state) && mid && (
               <ProductionPanel
                 campaignId={selectedCampaign.id}

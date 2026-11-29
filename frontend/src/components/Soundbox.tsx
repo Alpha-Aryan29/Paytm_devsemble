@@ -50,7 +50,8 @@ export function announcement(lang: Lang, units: number, orderValuePaise: number,
  * play a ding, speak the booking (speechSynthesis) and show a toast.
  * Browsers block audio until the user interacts, hence the explicit "Enable sound" step.
  */
-export function useSoundbox(campaign: Campaign | null, reservations: Reservation[], enabledByFlag: boolean) {
+/** reservations: the list fetched for this campaign, or null while it is still loading/switching. */
+export function useSoundbox(campaign: Campaign | null, reservations: Reservation[] | null, enabledByFlag: boolean) {
   const [soundOn, setSoundOn] = useState(false) // must be switched on by a click each session (autoplay rule)
   const [muted, setMuted] = useState<boolean>(() => readPref('mitra_soundbox_muted', false))
   const [lang, setLang] = useState<Lang>(() => readPref<Lang>('mitra_soundbox_lang', 'hi'))
@@ -102,14 +103,14 @@ export function useSoundbox(campaign: Campaign | null, reservations: Reservation
 
   // Detect newly paid reservations. The first snapshot per campaign is the baseline (no alerts).
   useEffect(() => {
-    if (!enabledByFlag || !campaign) return
+    // Never take a baseline from a list that is not loaded yet: that would announce every old booking.
+    if (!enabledByFlag || !campaign || reservations === null) return
     const paidIds = new Set(reservations.filter(isPaid).map((r) => r.id))
     const s = seen.current
     if (s.campaignId !== campaign.id || s.ids === null) {
       seen.current = { campaignId: campaign.id, ids: paidIds }
       return
     }
-    if (reservations.length === 0) return // panel cleared during a campaign switch; keep the baseline
     const fresh = reservations.filter((r) => isPaid(r) && !s.ids!.has(r.id))
     fresh.forEach((r) => s.ids!.add(r.id))
     if (fresh.length === 0) return
