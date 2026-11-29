@@ -55,7 +55,10 @@ class Settings(BaseSettings):
 
     @property
     def ai_available(self) -> bool:
-        return bool(self.AI_ENABLED and self.GEMINI_API_KEY)
+        key = (self.GEMINI_API_KEY or "").strip()
+        # A copied placeholder (e.g. "your_gemini_api_key_here") must not trigger dozens of failing calls.
+        placeholder = not key or key.lower().startswith(("your_", "your-", "<", "changeme", "xxx"))
+        return bool(self.AI_ENABLED and not placeholder)
 
     def feature_flags(self) -> dict[str, bool]:
         return {
