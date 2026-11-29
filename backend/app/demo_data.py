@@ -51,6 +51,26 @@ SEED_BOOKINGS = (
 )
 assert sum(u for _, u in SEED_BOOKINGS) == SEED_RESERVED_UNITS
 
+# Seed size mix: S 10, M 18, L 20, XL 10 (= 58). The live demo booking of 2 x M makes it
+# S 10 / M 20 / L 20 / XL 10 = 60, the supplier order shown in the pitch.
+SEED_SIZE_COUNTS = {"S": 10, "M": 18, "L": 20, "XL": 10}
+assert sum(SEED_SIZE_COUNTS.values()) == SEED_RESERVED_UNITS
+GROUP_MEMBERS = ["Aman", "Priya", "Rahul", "Sneha", "Vikram", "Ananya", "Karan", "Isha",
+                 "Rohan", "Meera", "Arjun", "Divya"]
+
+
+def _size_pool() -> list:
+    """Deterministic interleaved size sequence with exactly SEED_SIZE_COUNTS."""
+    left = dict(SEED_SIZE_COUNTS)
+    pattern = ["M", "L", "S", "L", "M", "XL"]
+    out = []
+    while len(out) < SEED_RESERVED_UNITS:
+        for size in pattern:
+            if left[size] > 0:
+                out.append(size)
+                left[size] -= 1
+    return out
+
 
 def seed_demo(db: Session, now: Optional[datetime] = None) -> Campaign:
     """Insert the full demo state into an EMPTY schema. Returns the demo campaign."""
@@ -145,8 +165,15 @@ def seed_demo(db: Session, now: Optional[datetime] = None) -> Campaign:
     db.add(campaign)
     db.flush()
 
-    # 4. Seed reservations, each with its (mock) paid advance token.
+    # 4. Seed reservations, each with its (mock) paid advance token and sizes.
+    pool = _size_pool()
     for i, (name, units) in enumerate(SEED_BOOKINGS, start=1):
+        unit_sizes, pool = pool[:units], pool[units:]
+        sizes = {sz: unit_sizes.count(sz) for sz in ("S", "M", "L", "XL", "XXL") if sz in unit_sizes}
+        line_items = (
+            [{"name": f"{GROUP_MEMBERS[k % len(GROUP_MEMBERS)]}", "size": sz} for k, sz in enumerate(unit_sizes)]
+            if units >= 6 else None
+        )
         res = Reservation(
             campaign_id=campaign.id,
             merchant_id=merchant.id,
@@ -154,6 +181,9 @@ def seed_demo(db: Session, now: Optional[datetime] = None) -> Campaign:
             customer_phone=f"98765{i:05d}",
             units_reserved=units,
             deposit_paid_paise=ADVANCE_TOKEN_PAISE * units,
+            sizes=sizes,
+            line_items=line_items,
+            paid_at=now - timedelta(hours=48 - i),
             idempotency_key=f"seed-{i:03d}",
             voucher_code=f"MITRA-SEED-{i:03d}",
             status="CONFIRMED",

@@ -60,6 +60,20 @@ def test_demo_booking_of_two_blocks_on_capacity_then_deadline_fixes_it(demo):
     assert ready.projected_margin_paise == 1_174_000  # ₹11,740
 
 
+def test_seed_sizes_sum_to_supplier_mix(demo):
+    db, c = demo
+    totals = {}
+    for r in db.query(Reservation).filter_by(campaign_id=c.id):
+        assert sum(r.sizes.values()) == r.units_reserved
+        if r.line_items:
+            assert len(r.line_items) == r.units_reserved
+        for size, n in r.sizes.items():
+            totals[size] = totals.get(size, 0) + n
+    # + the live demo's 2 x M booking = S 10 / M 20 / L 20 / XL 10
+    assert totals == {"S": 10, "M": 18, "L": 20, "XL": 10}
+    assert all(r.status == "CONFIRMED" for r in db.query(Reservation))
+
+
 def test_opportunity_evidence_ids_exist(demo):
     db, _ = demo
     ids = {s.id for s in db.query(DemandSignal).all()}

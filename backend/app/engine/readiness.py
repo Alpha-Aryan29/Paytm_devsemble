@@ -65,6 +65,7 @@ class ReadinessReport:
     merchant_budget_paise: int
     unit_contribution_paise: int
     projected_margin_paise: int
+    pending_units: int = 0  # reserved but advance token not yet paid; never counted as demand
 
 
 def _get_val(obj: Any, key: str, default: Any = None) -> Any:
@@ -101,11 +102,15 @@ def evaluate_readiness(
     total_capacity = merchant_capacity_per_day * production_days
 
     # Calculate confirmed reservation units
+    # Only PAID reservations (CONFIRMED/REDEEMED) count as demand; unpaid holds are reported separately.
     confirmed_units = 0
+    pending_units = 0
     for r in reservations:
         status = _get_val(r, "status", "CONFIRMED")
         if status in ("CONFIRMED", "REDEEMED"):
             confirmed_units += _get_val(r, "units_reserved", 1)
+        elif status == "PENDING_PAYMENT":
+            pending_units += _get_val(r, "units_reserved", 1)
 
     gates: Dict[str, GateResult] = {}
 
@@ -255,6 +260,7 @@ def evaluate_readiness(
         merchant_budget_paise=merchant_budget,
         unit_contribution_paise=unit_contrib,
         projected_margin_paise=projected_margin,
+        pending_units=pending_units,
     )
 
 

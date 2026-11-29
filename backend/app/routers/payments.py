@@ -10,16 +10,15 @@ Hard Rule #1: All money stored as integer paise.
 
 from datetime import datetime, timezone
 from typing import Optional
-import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models.entities import Merchant, PaymentEvent, Reservation
+from app.models.entities import Merchant, Reservation
+from app.services.payments import apply_payment_event
 
 router = APIRouter(prefix="/api/payments", tags=["Payments [MOCK]"])
 
@@ -105,6 +104,7 @@ def create_mock_payment_event(
         )
 
     # Optional: validate reservation exists and belongs to merchant
+    reservation = None
     if payload.reservation_id is not None:
         reservation = (
             db.query(Reservation)
@@ -120,76 +120,28 @@ def create_mock_payment_event(
                 detail=f"Reservation {payload.reservation_id} not found for merchant {merchant.id}.",
             )
 
-    # Check for duplicate event_id (idempotent — just return the existing one)
-    existing = db.query(PaymentEvent).filter(PaymentEvent.event_id == payload.event_id).first()
-    if existing:
-        return MockPaymentEventResponse(
-            id=existing.id,
-            event_id=existing.event_id,
-            reservation_id=existing.reservation_id,
-            merchant_id=existing.merchant_id,
-            amount_paise=existing.amount_paise,
-            currency=existing.currency,
-            status=existing.status,
-            payment_method=existing.payment_method,
-            mock_provider_ref=existing.mock_provider_ref,
-            created_at=existing.created_at,
-            is_duplicate=True,
-            message="Duplicate event_id — returning existing payment event.",
-        )
-
-    # Create new PaymentEvent
-    mock_ref = f"MOCK-{uuid.uuid4().hex[:12].upper()}"
-    payment_event = PaymentEvent(
+    # Idempotent by event_id; a SUCCESS for the exact token amount confirms a pending reservation.
+    outcome = apply_payment_event(
+        db,
         event_id=payload.event_id,
-        reservation_id=payload.reservation_id,
         merchant_id=merchant.id,
         amount_paise=payload.amount_paise,
-        currency="INR",
         status=payload.status,
-        payment_method="UPI_MOCK",
-        mock_provider_ref=mock_ref,
+        reservation=reservation,
     )
-
-    try:
-        db.add(payment_event)
-        db.commit()
-        db.refresh(payment_event)
-    except IntegrityError:
-        # Race condition: another request inserted the same event_id concurrently
-        db.rollback()
-        existing = db.query(PaymentEvent).filter(PaymentEvent.event_id == payload.event_id).first()
-        if existing:
-            return MockPaymentEventResponse(
-                id=existing.id,
-                event_id=existing.event_id,
-                reservation_id=existing.reservation_id,
-                merchant_id=existing.merchant_id,
-                amount_paise=existing.amount_paise,
-                currency=existing.currency,
-                status=existing.status,
-                payment_method=existing.payment_method,
-                mock_provider_ref=existing.mock_provider_ref,
-                created_at=existing.created_at,
-                is_duplicate=True,
-                message="Duplicate event_id (concurrent) — returning existing payment event.",
-            )
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Unexpected integrity error.",
-        )
-
+    e = outcome.event
     return MockPaymentEventResponse(
-        id=payment_event.id,
-        event_id=payment_event.event_id,
-        reservation_id=payment_event.reservation_id,
-        merchant_id=payment_event.merchant_id,
-        amount_paise=payment_event.amount_paise,
-        currency=payment_event.currency,
-        status=payment_event.status,
-        payment_method=payment_event.payment_method,
-        mock_provider_ref=payment_event.mock_provider_ref,
-        created_at=payment_event.created_at,
-        is_duplicate=False,
-        message=f"MOCK payment event recorded [ENV={settings.ENV}].",
+        id=e.id,
+        event_id=e.event_id,
+        reservation_id=e.reservation_id,
+        merchant_id=e.merchant_id,
+        amount_paise=e.amount_paise,
+        currency=e.currency,
+        status=e.status,
+        payment_method=e.payment_method,
+        mock_provider_ref=e.mock_provider_ref,
+        created_at=e.created_at,
+        is_duplicate=outcome.is_duplicate,
+        message=("Duplicate event_id — returning existing payment event." if outcome.is_duplicate
+                 else f"{outcome.message} [ENV={settings.ENV}]"),
     )

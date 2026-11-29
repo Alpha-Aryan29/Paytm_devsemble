@@ -239,6 +239,9 @@ def list_campaign_reservations(
             "idempotency_key": r.idempotency_key,
             "voucher_code": r.voucher_code,
             "status": r.status,
+            "sizes": r.sizes,
+            "line_items": r.line_items,
+            "paid_at": r.paid_at,
             "consent_at": r.consent_at,
             "created_at": r.created_at,
         }
@@ -292,6 +295,7 @@ def get_campaign_readiness(
         merchant_budget_paise=report.merchant_budget_paise,
         unit_contribution_paise=report.unit_contribution_paise,
         projected_margin_paise=report.projected_margin_paise,
+        pending_units=report.pending_units,
         gates={
             name: {
                 "passed": g.passed,

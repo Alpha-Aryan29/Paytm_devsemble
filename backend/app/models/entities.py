@@ -170,14 +170,22 @@ class Reservation(Base):
     customer_email = Column(String(255), nullable=True)
     
     units_reserved = Column(Integer, default=1, nullable=False)
-    deposit_paid_paise = Column(Integer, nullable=False)  # Integer paise (Rule #1)
+    # Advance token due for this reservation (paid once status is CONFIRMED). Integer paise (Rule #1)
+    deposit_paid_paise = Column(Integer, nullable=False)
+    # Size breakdown, e.g. {"M": 2}; sums to units_reserved. Drives the supplier blank-stock order.
+    sizes = Column(JSON, nullable=True)
+    # Group orders: [{"name": "Aman", "size": "L"}, ...] (one entry per unit)
+    line_items = Column(JSON, nullable=True)
+    paid_at = Column(DateTime(timezone=True), nullable=True)
     
     # Idempotency and uniqueness guarantees (Rule #6)
     idempotency_key = Column(String(255), unique=True, index=True, nullable=False)
     voucher_code = Column(String(100), unique=True, index=True, nullable=False)
     consent_at = Column(DateTime(timezone=True), nullable=True)
     
-    status = Column(String(50), default="PENDING", nullable=False)  # PENDING, CONFIRMED, CANCELLED, REDEEMED
+    # PENDING_PAYMENT (spots held, token unpaid), CONFIRMED (token paid; counts toward demand),
+    # CANCELLED, REDEEMED. Only CONFIRMED/REDEEMED count in the launch gate.
+    status = Column(String(50), default="PENDING_PAYMENT", nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

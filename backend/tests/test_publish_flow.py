@@ -5,11 +5,17 @@ import pytest
 from tests.conftest import M1, make_campaign
 
 
-def _reserve(client, slug, key, units=1):
-    return client.post(
+def _reserve(client, slug, key, units=1, pay=True):
+    """Reserve and (by default) pay the mock advance token so the units count as demand."""
+    resp = client.post(
         f"/public/campaigns/{slug}/reservations",
         json={"customer_name": "S", "customer_phone": "9", "units": units, "idempotency_key": key, "consent": True},
     )
+    if pay and resp.status_code == 201:
+        code = resp.json()["voucher_code"]
+        paid = client.post(f"/public/campaigns/{slug}/reservations/{code}/pay", json={"event_id": f"evt-{key}"})
+        assert paid.status_code == 200 and paid.json()["is_paid"]
+    return resp
 
 
 def test_publish_draft_with_zero_reservations_goes_live(client, db_session):
