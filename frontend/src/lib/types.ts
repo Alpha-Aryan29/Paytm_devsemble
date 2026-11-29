@@ -54,6 +54,21 @@ export interface ReadinessData {
   projected_margin_paise: number
   pending_units?: number
   gates: Record<string, GateResult>
+  credit_paise?: number
+  loan_offer?: LoanOffer | null
+}
+
+/** Demo working-capital offer (backend engine/working_capital.py). Never a real credit decision. */
+export interface LoanOffer {
+  campaign_id: number
+  eligible: boolean
+  amount_paise: number
+  shortfall_paise: number
+  pipeline_paise: number
+  limit_paise: number
+  credit_paise: number
+  reason: string
+  disclaimer: string
 }
 
 export interface Reservation {

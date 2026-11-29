@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Dict, List, Optional
 from pydantic import BaseModel, Field
 
@@ -23,6 +24,20 @@ class RankedOpportunity(BaseModel):
     rank_score: float = Field(ge=0.0, le=1.0)
     score_breakdown: ScoreBreakdown
     status: str = "IDENTIFIED"
+    insights: Optional["OpportunityInsights"] = None
+
+
+class OpportunityInsights(BaseModel):
+    """Deterministic X-RAY extras (engine/demand_quality.py, engine/event_dates.py)."""
+    total_mentions: int
+    unique_requesters: int
+    repeat_mentions: int
+    event_date: Optional[date] = None
+    event_units: Optional[int] = None  # units asked for by the enquiries naming this date
+    other_event_dates: List[date] = []
+    suggested_cutoff: Optional[date] = None
+    cutoff_feasible: Optional[bool] = None
+    cutoff_note: Optional[str] = None
 
 
 class GenerateOpportunitiesRequest(BaseModel):
@@ -67,3 +82,6 @@ class ImportResult(BaseModel):
     engine: Optional[str] = None
     used_fallback: bool = False
     note: Optional[str] = None
+
+
+RankedOpportunity.model_rebuild()

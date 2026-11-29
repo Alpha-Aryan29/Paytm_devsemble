@@ -81,6 +81,9 @@ class ReadinessResponse(BaseModel):
     projected_margin_paise: int
     pending_units: int = 0
     gates: Dict[str, Any]
+    credit_paise: int = 0
+    # Present only when the cash gate fails and FEATURE_WORKING_CAPITAL is on
+    loan_offer: Optional["LoanOfferResponse"] = None
 
 
 class LaunchPlanResponse(BaseModel):
@@ -130,6 +133,7 @@ class PublicCampaignResponse(BaseModel):
     is_active: bool
     merchant_name: Optional[str] = None
     copy_hi: Optional[Dict[str, Optional[str]]] = None
+    guarantee: Optional["RefundGuarantee"] = None
 
 
 SIZES = ("S", "M", "L", "XL", "XXL")
@@ -273,3 +277,66 @@ class ShareKitResponse(BaseModel):
     token_paise: int
     spots_left: int
     ends_at: Optional[datetime] = None
+
+
+class EvaluateExpiryRequest(BaseModel):
+    merchant_id: Optional[int] = None
+    # Demo only (ENV=MOCK): treat the booking deadline as reached now.
+    simulate_deadline: bool = False
+
+
+class ExpiryResponse(BaseModel):
+    campaign_id: int
+    action: str  # REFUNDED | ALREADY_REFUNDED | NONE
+    reason: str
+    state: str
+    refunded_reservations: int
+    refunded_paise: int
+    released_holds: int
+    payments: str = "MOCK"
+
+
+class RefundGuarantee(BaseModel):
+    """Public trust badge. Counts only; never costs, margins or customer details (Hard Rule #4)."""
+    target_units: int
+    paid_units: int
+    deadline: Optional[datetime] = None
+    token_paise: int
+    refunded: bool = False
+
+class LoanOfferResponse(BaseModel):
+    campaign_id: int
+    eligible: bool
+    amount_paise: int
+    shortfall_paise: int
+    pipeline_paise: int
+    limit_paise: int
+    credit_paise: int  # already accepted
+    reason: str
+    disclaimer: str
+    payments: str = "MOCK"
+
+
+class AcceptLoanRequest(BaseModel):
+    merchant_id: Optional[int] = None
+    amount_paise: int  # must equal the current offer (stale offers are rejected)
+
+    @field_validator("amount_paise")
+    @classmethod
+    def _positive(cls, v):
+        if v <= 0:
+            raise ValueError("amount_paise must be positive")
+        return v
+
+
+class AcceptLoanResponse(BaseModel):
+    campaign_id: int
+    action: str  # ACCEPTED | ALREADY_ACCEPTED
+    credit_paise: int
+    facility_id: Optional[int] = None
+    disclaimer: str
+    payments: str = "MOCK"
+
+
+PublicCampaignResponse.model_rebuild()
+ReadinessResponse.model_rebuild()

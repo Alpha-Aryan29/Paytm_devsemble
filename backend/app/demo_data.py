@@ -7,6 +7,11 @@ Reference numbers this state must reproduce (asserted in tests/test_demo_data.py
   58 units reserved at reset; the live demo's 2-shirt booking (₹998) makes 60
   -> capacity gate BLOCKED (60 > 50); extend deadline to 2 days -> all gates pass
   60 fulfilled -> net contribution ₹11,740
+
+Second campaign (working-capital beat, FEATURE_WORKING_CAPITAL):
+  Winter Hoodie ₹899, variable ₹450, fixed ₹8,000 -> target 22; 40 units paid
+  cash needed ₹8,000 + 40 x ₹450 = ₹26,000 vs ₹20,000 budget -> short ₹6,000
+  paid pipeline 40 x ₹899 = ₹35,960; 35% limit ₹12,586 -> demo advance of ₹6,000 offered
 """
 
 import csv
@@ -42,6 +47,12 @@ ADVANCE_TOKEN_PAISE = 5_000
 CAPACITY_PER_DAY = 50
 BUDGET_PAISE = 2_000_000
 SEED_RESERVED_UNITS = 58
+
+HOODIE_SLUG = "winter-hoodie-preorder"
+HOODIE_PRICE_PAISE = 89_900
+HOODIE_COST_PAISE = 45_000
+HOODIE_FIXED_PAISE = 800_000
+HOODIE_PAID_UNITS = 40  # 20 bookings x 2
 
 # Seed bookings: (name, units). Sums to SEED_RESERVED_UNITS. Mix of single and group orders.
 SEED_BOOKINGS = (
@@ -222,6 +233,71 @@ def seed_demo(db: Session, now: Optional[datetime] = None) -> Campaign:
             mock_provider_ref="DEMO_SEED",
         ))
 
+    _seed_hoodie(db, merchant, now)
+
     db.commit()
     db.refresh(campaign)
     return campaign
+
+
+def _seed_hoodie(db: Session, merchant: Merchant, now: datetime) -> Campaign:
+    """Demand proven, cash short: the working-capital offer beat. Created after the t-shirt
+    campaign so the t-shirt one stays first (the default selection in the app)."""
+    hoodie = Campaign(
+        merchant_id=merchant.id,
+        title="Winter Hoodie Pre-order",
+        slug=HOODIE_SLUG,
+        item_name="Grey Fleece Hoodie (320 GSM)",
+        sku="HOOD-WIN-2026",
+        description="Brushed fleece hoodie, 320 GSM, grey, with the college crest embroidered.",
+        marketing_copy="College hoodie for ₹899. Reserve with a ₹50 token; we make it once the batch is confirmed.",
+        terms=(
+            "1. Pay a ₹50 advance token now. Pay the balance at pickup.\n"
+            "2. If the batch isn't confirmed by the deadline, your token is fully refunded."
+        ),
+        version=1,
+        state="VALIDATING",
+        base_price_paise=119_900,
+        target_price_paise=HOODIE_PRICE_PAISE,
+        cost_price_paise=HOODIE_COST_PAISE,
+        fixed_cost_paise=HOODIE_FIXED_PAISE,
+        voucher_deposit_paise=ADVANCE_TOKEN_PAISE,
+        voucher_discount_paise=0,
+        min_units=18,
+        max_units=60,
+        reserved_units=HOODIE_PAID_UNITS,
+        production_days=1,
+        costs_verified=True,
+        starts_at=now - timedelta(days=1),
+        ends_at=now + timedelta(days=6),
+    )
+    db.add(hoodie)
+    db.flush()
+    for i in range(1, HOODIE_PAID_UNITS // 2 + 1):
+        res = Reservation(
+            campaign_id=hoodie.id,
+            merchant_id=merchant.id,
+            customer_name=f"Hoodie buyer {i:02d}",
+            customer_phone=f"98766{i:05d}",
+            units_reserved=2,
+            deposit_paid_paise=ADVANCE_TOKEN_PAISE * 2,
+            sizes={"M": 1, "L": 1},
+            paid_at=now - timedelta(hours=24 - i),
+            idempotency_key=f"seed-hoodie-{i:03d}",
+            voucher_code=f"MITRA-HOOD-{i:03d}",
+            status="CONFIRMED",
+            consent_at=now - timedelta(hours=24 - i),
+        )
+        db.add(res)
+        db.flush()
+        db.add(PaymentEvent(
+            event_id=f"EVT-MOCK-HOOD-{i:03d}",
+            reservation_id=res.id,
+            merchant_id=merchant.id,
+            amount_paise=ADVANCE_TOKEN_PAISE * 2,
+            currency="INR",
+            status="SUCCESS",
+            payment_method="UPI_MOCK",
+            mock_provider_ref="DEMO_SEED",
+        ))
+    return hoodie

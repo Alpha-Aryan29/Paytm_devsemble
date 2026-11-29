@@ -42,7 +42,8 @@ def test_reset_state_counts_are_consistent(demo):
     db, c = demo
     rows = db.query(Reservation).filter_by(campaign_id=c.id).all()
     assert sum(r.units_reserved for r in rows) == c.reserved_units == SEED_RESERVED_UNITS == 58
-    assert db.query(PaymentEvent).count() == len(rows)
+    # Count only this campaign's events (the seed also has a second, hoodie campaign).
+    assert db.query(PaymentEvent).filter(PaymentEvent.reservation_id.in_([r.id for r in rows])).count() == len(rows)
     assert c.state == "VALIDATING"
 
 
@@ -81,3 +82,21 @@ def test_opportunity_evidence_ids_exist(demo):
     assert opps
     for o in opps:
         assert o.evidence_signal_ids and set(o.evidence_signal_ids) <= ids
+
+
+def test_hoodie_seed_shows_the_working_capital_beat(demo):
+    from app.demo_data import HOODIE_SLUG
+    from app.engine.working_capital import loan_offer
+    from app.models.entities import Campaign
+
+    db, main = demo
+    hoodie = db.query(Campaign).filter_by(slug=HOODIE_SLUG).one()
+    assert hoodie.id > main.id  # t-shirt campaign stays the default selection
+    r = _report(db, hoodie)
+    assert r.gates["demand"].passed and r.confirmed_units == 40
+    assert not r.gates["cash"].passed and r.required_cash_paise == 2_600_000
+    assert r.gates["capacity"].passed and r.gates["positive_margin"].passed
+    o = loan_offer(demand_passed=True, margin_passed=True, required_cash_paise=r.required_cash_paise,
+                   available_cash_paise=r.merchant_budget_paise, paid_units=r.confirmed_units,
+                   price_paise=hoodie.target_price_paise)
+    assert o.eligible and o.amount_paise == 600_000 and o.limit_paise == 1_258_600

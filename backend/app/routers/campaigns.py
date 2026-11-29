@@ -15,6 +15,7 @@ from app.ai.supplier_copy import polish_supplier_message
 from app.ai.translate import translate_campaign_copy
 from app.config import settings
 from app.engine.economics import contribution_report
+from app.services.refunds import expire_and_refund, expire_if_due
 from app.services.share_kit import share_messages, storefront_url, valid_origin
 from app.services.share_kit import whatsapp_url as share_whatsapp_url
 from app.engine.production_plan import (
@@ -32,9 +33,16 @@ from app.engine.readiness import (
     sync_campaign_state,
     InvalidStateTransitionError,
 )
+from app.engine.working_capital import DISCLAIMER as LOAN_DISCLAIMER, loan_offer
+from app.models.entities import WorkingCapitalFacility
 from app.schemas.campaign import (
+    AcceptLoanRequest,
+    AcceptLoanResponse,
+    LoanOfferResponse,
     CampaignResponse,
     CreateCampaignRequest,
+    EvaluateExpiryRequest,
+    ExpiryResponse,
     LaunchCampaignResponse,
     LaunchPlanResponse,
     ProductionPlanResponse,
@@ -69,6 +77,24 @@ def _verify_merchant_ownership(
         )
 
 
+def _cutoff_from_opportunity(db: Session, opp: Opportunity, merchant: Merchant) -> Optional[datetime]:
+    """FEATURE_EVENT_DATE: booking deadline = the suggested cutoff day, 23:59 IST (engine/event_dates.py)."""
+    if not settings.FEATURE_EVENT_DATE or not opp.evidence_signal_ids:
+        return None
+    from datetime import time
+    from app.models.entities import DemandSignal
+    from app.services.opportunity_insights import IST, opportunity_insights
+
+    signals = db.query(DemandSignal).filter(
+        DemandSignal.id.in_(opp.evidence_signal_ids),
+        (DemandSignal.merchant_id == merchant.id) | (DemandSignal.merchant_id.is_(None)),
+    ).all()
+    ins = opportunity_insights(signals, opp.estimated_units, merchant)
+    if not ins or not ins.suggested_cutoff or not ins.cutoff_feasible:
+        return None
+    return datetime.combine(ins.suggested_cutoff, time(23, 59), tzinfo=IST).astimezone(timezone.utc)
+
+
 @router.post("", response_model=CampaignResponse, status_code=status.HTTP_201_CREATED)
 def create_campaign_draft(
     payload: CreateCampaignRequest,
@@ -92,6 +118,7 @@ def create_campaign_draft(
     # Opportunity validation
     opp_demand_summary = None
     opp_category = "t_shirt"
+    ends_at = payload.ends_at
     if payload.opportunity_id:
         opp = db.query(Opportunity).filter(Opportunity.id == payload.opportunity_id).first()
         if not opp:
@@ -107,6 +134,8 @@ def create_campaign_draft(
             )
         opp_demand_summary = opp.demand_summary
         opp_category = opp.product_category
+        if ends_at is None:
+            ends_at = _cutoff_from_opportunity(db, opp, merchant)
 
     # AI copy and SKU generation if not provided
     sku = payload.sku
@@ -157,7 +186,7 @@ def create_campaign_draft(
         production_days=payload.production_days or 1,
         costs_verified=bool(payload.costs_verified),
         starts_at=payload.starts_at,
-        ends_at=payload.ends_at,
+        ends_at=ends_at,
     )
 
     db.add(campaign)
@@ -174,7 +203,8 @@ def list_campaigns(
 ):
     """List all campaigns belonging to the merchant."""
     eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
-    return db.query(Campaign).filter(Campaign.merchant_id == eff_merchant_id).all()
+    # Oldest first, so the app's default selection (first campaign) is stable.
+    return db.query(Campaign).filter(Campaign.merchant_id == eff_merchant_id).order_by(Campaign.id).all()
 
 
 @router.get("/{campaign_id}", response_model=CampaignResponse)
@@ -289,6 +319,9 @@ def get_campaign_readiness(
     eff_merchant_id = resolve_merchant_id(x_merchant_id, merchant_id)
     _verify_merchant_ownership(db, campaign, eff_merchant_id)
 
+    # Deadline passed with the gate failing -> refund tokens now (idempotent; flag-gated).
+    expire_if_due(db, campaign)
+
     merchant = db.query(Merchant).filter(Merchant.id == campaign.merchant_id).first()
     reservations = db.query(Reservation).filter(Reservation.campaign_id == campaign.id).all()
 
@@ -317,6 +350,12 @@ def get_campaign_readiness(
         unit_contribution_paise=report.unit_contribution_paise,
         projected_margin_paise=report.projected_margin_paise,
         pending_units=report.pending_units,
+        credit_paise=report.credit_paise,
+        loan_offer=(
+            _loan_offer_response(campaign, report)
+            if settings.FEATURE_WORKING_CAPITAL and not report.gates["cash"].passed
+            else None
+        ),
         gates={
             name: {
                 "passed": g.passed,
@@ -689,3 +728,137 @@ def translate_campaign(
     db.commit()
     db.refresh(campaign)
     return campaign
+
+
+@router.post("/{campaign_id}/evaluate-expiry", response_model=ExpiryResponse)
+def evaluate_expiry(
+    campaign_id: int,
+    payload: EvaluateExpiryRequest,
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
+    db: Session = Depends(get_db),
+):
+    """Check the booking deadline; if it passed and the gate failed, refund every paid token.
+
+    Decision in engine/expiry.py; refunds go through the MOCK adapter, one per reservation
+    (event_id "refund:<id>"), so calling this twice never refunds twice.
+    `simulate_deadline` (demo button) is accepted only with ENV=MOCK.
+    """
+    if not settings.FEATURE_AUTO_REFUND:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Auto-refund is switched off.")
+    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
+    if not campaign:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
+    _verify_merchant_ownership(db, campaign, resolve_merchant_id(x_merchant_id, payload.merchant_id))
+    if payload.simulate_deadline and settings.ENV.upper() != "MOCK":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Simulating the deadline is a demo-only (ENV=MOCK) tool.")
+
+    out = expire_and_refund(db, campaign, simulate_deadline=payload.simulate_deadline)
+    return ExpiryResponse(campaign_id=campaign.id, **out.__dict__)
+
+
+
+# --- Working capital (demo; engine/working_capital.py) ---------------------------------------
+
+def _loan_offer_response(campaign: Campaign, report) -> LoanOfferResponse:
+    offer = loan_offer(
+        demand_passed=report.gates["demand"].passed,
+        margin_passed=report.gates["positive_margin"].passed,
+        required_cash_paise=report.required_cash_paise,
+        available_cash_paise=report.merchant_budget_paise + report.credit_paise,
+        paid_units=report.confirmed_units,
+        price_paise=campaign.target_price_paise,
+    )
+    return LoanOfferResponse(
+        campaign_id=campaign.id, credit_paise=report.credit_paise, disclaimer=LOAN_DISCLAIMER, **offer.__dict__
+    )
+
+
+def _owned_campaign_report(db: Session, campaign_id: int, merchant_id: int):
+    if not settings.FEATURE_WORKING_CAPITAL:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Working capital is switched off.")
+    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
+    if not campaign:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
+    _verify_merchant_ownership(db, campaign, merchant_id)
+    merchant = db.query(Merchant).filter(Merchant.id == campaign.merchant_id).first()
+    reservations = db.query(Reservation).filter(Reservation.campaign_id == campaign.id).all()
+    return campaign, evaluate_readiness(campaign, reservations, merchant)
+
+
+@router.get("/{campaign_id}/loan-offer", response_model=LoanOfferResponse)
+def get_loan_offer(
+    campaign_id: int,
+    merchant_id: Optional[int] = Query(None),
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
+    db: Session = Depends(get_db),
+):
+    """Demo working-capital offer for the cash gate. Never calls a real lending API."""
+    campaign, report = _owned_campaign_report(db, campaign_id, resolve_merchant_id(x_merchant_id, merchant_id))
+    return _loan_offer_response(campaign, report)
+
+
+@router.post("/{campaign_id}/loan-offer/accept", response_model=AcceptLoanResponse)
+def accept_loan_offer(
+    campaign_id: int,
+    payload: AcceptLoanRequest,
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
+    db: Session = Depends(get_db),
+):
+    """Accept the current demo offer. Atomic (conditional UPDATE) and idempotent.
+
+    The amount must equal the current offer, so a stale screen cannot accept a different amount.
+    """
+    from sqlalchemy import update
+    from sqlalchemy.exc import IntegrityError
+
+    campaign, report = _owned_campaign_report(db, campaign_id, resolve_merchant_id(x_merchant_id, payload.merchant_id))
+    offer = _loan_offer_response(campaign, report)
+    if offer.shortfall_paise == 0:
+        existing = (
+            db.query(WorkingCapitalFacility)
+            .filter(WorkingCapitalFacility.campaign_id == campaign.id)
+            .order_by(WorkingCapitalFacility.id.desc())
+            .first()
+        )
+        if existing:
+            return AcceptLoanResponse(
+                campaign_id=campaign.id, action="ALREADY_ACCEPTED", credit_paise=report.credit_paise,
+                facility_id=existing.id, disclaimer=LOAN_DISCLAIMER,
+            )
+    if not offer.eligible:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=offer.reason)
+    if payload.amount_paise != offer.amount_paise:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The offer has changed since it was shown. Refresh and review the new amount.",
+        )
+
+    seen = campaign.approved_credit_paise or 0
+    try:
+        bumped = db.execute(
+            update(Campaign)
+            .where(Campaign.id == campaign.id, Campaign.approved_credit_paise == seen)
+            .values(approved_credit_paise=seen + offer.amount_paise)
+            .execution_options(synchronize_session=False)
+        )
+        if bumped.rowcount != 1:
+            db.rollback()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Another request changed the credit. Refresh.")
+        facility = WorkingCapitalFacility(
+            facility_key=f"wc:{campaign.id}:{seen}",
+            campaign_id=campaign.id,
+            merchant_id=campaign.merchant_id,
+            amount_paise=offer.amount_paise,
+            pipeline_paise=offer.pipeline_paise,
+            status="ACCEPTED",
+        )
+        db.add(facility)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This offer was already accepted.")
+    db.refresh(campaign)
+    return AcceptLoanResponse(
+        campaign_id=campaign.id, action="ACCEPTED", credit_paise=campaign.approved_credit_paise,
+        facility_id=facility.id, disclaimer=LOAN_DISCLAIMER,
+    )

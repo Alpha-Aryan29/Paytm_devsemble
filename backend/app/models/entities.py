@@ -52,6 +52,8 @@ class DemandSignal(Base):
     category = Column(String(100), nullable=True)  # e.g. "t_shirt", "hoodie", "mug", "noise"
     detected_quantity = Column(Integer, nullable=True)
     target_date = Column(String(100), nullable=True)
+    # sha256(merchant id + normalized sender) from chat imports; never the name or number itself
+    sender_hash = Column(String(64), nullable=True, index=True)
     intent_score = Column(Integer, default=0, nullable=False)  # 0 to 100
     status = Column(String(50), default="RAW", nullable=False)  # RAW, PROCESSED, CLUSTERED
     
@@ -118,6 +120,8 @@ class Campaign(Base):
     production_days = Column(Integer, default=1, nullable=False)
 
     costs_verified = Column(Boolean, default=False, nullable=False)
+    # Accepted demo working capital (engine/working_capital.py); added to the merchant budget in the cash gate.
+    approved_credit_paise = Column(Integer, default=0, server_default="0", nullable=False)
     approved_version = Column(Integer, nullable=True)
 
     starts_at = Column(DateTime(timezone=True), nullable=True)
@@ -181,14 +185,15 @@ class Reservation(Base):
     # Group orders: [{"name": "Aman", "size": "L"}, ...] (one entry per unit)
     line_items = Column(JSON, nullable=True)
     paid_at = Column(DateTime(timezone=True), nullable=True)
-    
+    refunded_at = Column(DateTime(timezone=True), nullable=True)  # set when the deadline refund ran
+
     # Idempotency and uniqueness guarantees (Rule #6)
     idempotency_key = Column(String(255), unique=True, index=True, nullable=False)
     voucher_code = Column(String(100), unique=True, index=True, nullable=False)
     consent_at = Column(DateTime(timezone=True), nullable=True)
     
     # PENDING_PAYMENT (spots held, token unpaid), CONFIRMED (token paid; counts toward demand),
-    # CANCELLED, REDEEMED. Only CONFIRMED/REDEEMED count in the launch gate.
+    # CANCELLED, REDEEMED, REFUNDED (token returned at the deadline). Only CONFIRMED/REDEEMED count in the launch gate.
     status = Column(String(50), default="PENDING_PAYMENT", nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -197,6 +202,21 @@ class Reservation(Base):
     campaign = relationship("Campaign", back_populates="reservations")
     merchant = relationship("Merchant", back_populates="reservations")
     payment_events = relationship("PaymentEvent", back_populates="reservation")
+
+
+class WorkingCapitalFacility(Base):
+    """An accepted demo working-capital advance (never a real loan; no lending API is called)."""
+    __tablename__ = "working_capital_facilities"
+
+    id = Column(Integer, primary_key=True, index=True)
+    # "wc:<campaign id>:<credit before>" -> two concurrent accepts of the same offer cannot both land
+    facility_key = Column(String(100), unique=True, index=True, nullable=False)
+    campaign_id = Column(Integer, ForeignKey("campaigns.id"), nullable=False, index=True)
+    merchant_id = Column(Integer, ForeignKey("merchants.id"), nullable=False, index=True)
+    amount_paise = Column(Integer, nullable=False)
+    pipeline_paise = Column(Integer, nullable=False)
+    status = Column(String(30), default="ACCEPTED", nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class PaymentEvent(Base):

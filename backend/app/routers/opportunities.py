@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.ai.voice import transcribe_voice_note
+from app.engine.demand_quality import sender_hash
 from app.auth import resolve_merchant_id
 from app.config import settings
 from app.database import get_db
@@ -22,6 +23,7 @@ from app.schemas.opportunity import (
 )
 from app.demo_data import ROOT_DIR
 from app.services.whatsapp_import import parse_whatsapp_export
+from app.services.opportunity_insights import opportunity_insights, ranking_signal_count
 
 DEMO_CHAT_PATH = ROOT_DIR / "data" / "demo_whatsapp_chat.txt"
 
@@ -70,6 +72,13 @@ def generate_opportunities(
 
     # Step 1: AI extraction, embedding, deduplication, and clustering
     raw_opps, stats = discover_opportunities(signals)
+    by_id = {s.id: s for s in signals}
+    if settings.FEATURE_SENDER_DEDUP:
+        # One customer sending many messages counts once (plus a little for repeats).
+        for raw in raw_opps:
+            n = ranking_signal_count([by_id[i] for i in raw.evidence_signal_ids if i in by_id])
+            if n is not None:
+                raw.signal_count = n
 
     # Step 2: Pure deterministic ranking & DB evidence verification
     try:
@@ -119,6 +128,11 @@ def generate_opportunities(
             db.refresh(new_opp)
             opp_data.id = new_opp.id
 
+    for opp_data in ranked_opps:
+        opp_data.insights = opportunity_insights(
+            [by_id[i] for i in opp_data.evidence_signal_ids if i in by_id], opp_data.estimated_units, merchant
+        )
+
     return GenerateOpportunitiesResponse(
         merchant_id=merchant.id,
         opportunities=ranked_opps,
@@ -142,6 +156,14 @@ def list_opportunities(
         .order_by(DBOpportunity.confidence_score.desc())
         .all()
     )
+    merchant = db.query(Merchant).filter(Merchant.id == merchant_id).first()
+    ids = {i for o in opps for i in (o.evidence_signal_ids or [])}
+    sigs = {
+        s.id: s for s in db.query(DemandSignal).filter(
+            DemandSignal.id.in_(ids),
+            (DemandSignal.merchant_id == merchant_id) | (DemandSignal.merchant_id.is_(None)),
+        ).all()
+    } if ids else {}
     return [
         {
             "id": o.id,
@@ -155,6 +177,9 @@ def list_opportunities(
             "confidence_score": o.confidence_score,
             "status": o.status,
             "created_at": o.created_at,
+            "insights": opportunity_insights(
+                [sigs[i] for i in (o.evidence_signal_ids or []) if i in sigs], o.estimated_units, merchant
+            ),
         }
         for o in opps
     ]
@@ -205,19 +230,27 @@ def _require_merchant(db: Session, header_id: Optional[int], claimed_id: int) ->
     return merchant
 
 
-def _store_signals(db: Session, merchant: Merchant, texts: List[str], source: str):
-    """Insert each text as a RAW demand signal; skip exact repeats so re-imports are idempotent."""
+def _store_signals(db: Session, merchant: Merchant, texts: List[str], source: str,
+                   senders: Optional[List[Optional[str]]] = None):
+    """Insert each text as a RAW demand signal; skip exact repeats so re-imports are idempotent.
+
+    `senders` (chat imports) are stored only as a per-merchant hash (engine/demand_quality.py).
+    """
     existing = {
         t for (t,) in db.query(DemandSignal.raw_text).filter(DemandSignal.merchant_id == merchant.id).all()
     }
     created, skipped, seen = [], 0, set()
-    for text in texts:
+    for idx, text in enumerate(texts):
         key = text.strip()
         if not key or key in existing or key in seen:
             skipped += 1
             continue
         seen.add(key)
-        sig = DemandSignal(merchant_id=merchant.id, source=source, raw_text=key, status="RAW")
+        sender = senders[idx] if senders else None
+        sig = DemandSignal(
+            merchant_id=merchant.id, source=source, raw_text=key, status="RAW",
+            sender_hash=sender_hash(merchant.id, sender) if sender else None,
+        )
         db.add(sig)
         created.append(sig)
     db.commit()
@@ -232,7 +265,8 @@ def import_whatsapp_chat(
 ):
     """Parse a WhatsApp chat export into demand signals (deterministic parser, no LLM).
 
-    The merchant's own messages are skipped; sender names are not stored.
+    The merchant's own messages are skipped. Senders are stored only as a one-way hash, so the
+    same customer is counted once (FEATURE_SENDER_DEDUP); names and numbers are never stored.
     """
     if not settings.FEATURE_WHATSAPP_IMPORT:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="WhatsApp import is switched off.")
@@ -250,8 +284,10 @@ def import_whatsapp_chat(
             detail="No chat messages found. Export the chat from WhatsApp (More > Export chat > Without media) and upload the .txt.",
         )
     own = merchant.name.strip().lower()
-    texts = [m.text for m in messages if (m.sender or "").strip().lower() != own]
-    created, skipped = _store_signals(db, merchant, texts, "whatsapp")
+    customer_msgs = [m for m in messages if (m.sender or "").strip().lower() != own]
+    texts = [m.text for m in customer_msgs]
+    senders = [m.sender for m in customer_msgs] if settings.FEATURE_SENDER_DEDUP else None
+    created, skipped = _store_signals(db, merchant, texts, "whatsapp", senders)
     return ImportResult(source="whatsapp", messages_found=len(texts), created=created, skipped_duplicates=skipped)
 
 

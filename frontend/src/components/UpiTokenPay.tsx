@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { motion } from 'motion/react'
 import QRCode from 'qrcode'
 import { api, rupees } from '../lib/api'
 import type { T } from '../lib/storefrontI18n'
+import { SPRING_CRISP } from './FluidUI'
 
 export interface ReservationResult {
   reservation_id: number
@@ -61,30 +63,39 @@ export default function UpiTokenPay({ slug, reservation, merchantName, onPaid, t
   }
 
   return (
-    <div className="p-5 space-y-4">
-      <div className="rounded-2xl border-2 border-[#00b9f5] overflow-hidden">
-        <div className="bg-[#002e6e] text-white px-4 py-3 flex items-center justify-between">
+    <motion.div
+      initial={{ opacity: 0, scale: 0.97, y: 8 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      transition={SPRING_CRISP}
+      className="p-5 space-y-4"
+    >
+      <div className="rounded-2xl border-2 border-[#00b9f5] overflow-hidden shadow-md">
+        <div className="bg-[#002e6e] text-white px-4 py-3.5 flex items-center justify-between gap-2">
           <div>
-            <div className="text-[11px] uppercase tracking-wider text-sky-200 font-bold">{t('payWith')}</div>
-            <div className="font-black text-lg leading-none">
+            <div className="type-micro text-[10px] uppercase text-sky-200 font-bold">{t('payWith')}</div>
+            <div className="font-black text-lg leading-none mt-0.5">
               Paytm <span className="text-[#00b9f5]">UPI</span>
             </div>
           </div>
-          <span className="text-[10px] font-black bg-amber-400 text-slate-950 px-2 py-1 rounded">DEMO PAYMENT · ENV={reservation.payment_mode}</span>
+          <span className="type-micro text-[10px] font-black bg-amber-400 text-slate-950 px-2.5 py-1 rounded-lg">
+            DEMO PAYMENT · ENV={reservation.payment_mode}
+          </span>
         </div>
 
-        <div className="p-4 text-center space-y-3 bg-white">
+        <div className="p-5 text-center space-y-3.5 bg-white">
           <div>
             <div className="text-xs text-slate-500">{t('tokenTo', { shop: merchantName })}</div>
-            <div className="text-3xl font-black text-slate-950 tabular-nums">{rupees(reservation.deposit_paid_paise)}</div>
-            <div className="text-[11px] text-slate-500">
+            <div className="type-display text-3xl font-black text-slate-950 tabular-nums mt-0.5">
+              {rupees(reservation.deposit_paid_paise)}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">
               {t('units', { n: reservation.units_reserved, code: reservation.voucher_code })}
             </div>
           </div>
 
-          <div className="relative mx-auto w-[180px] h-[180px] rounded-xl border border-slate-200 bg-white flex items-center justify-center">
-            {qr ? <img src={qr} alt="Demo UPI QR code (not payable)" className="w-full h-full rounded-xl opacity-90" /> : <span className="text-xs text-slate-400">QR</span>}
-            <span className="absolute inset-x-0 bottom-2 mx-auto w-max text-[9px] font-black bg-slate-900/85 text-white px-1.5 py-0.5 rounded">
+          <div className="relative mx-auto w-[184px] h-[184px] rounded-2xl border border-slate-200/90 bg-white shadow-sm flex items-center justify-center p-1.5">
+            {qr ? <img src={qr} alt="Demo UPI QR code (not payable)" className="w-full h-full rounded-xl opacity-95" /> : <span className="text-xs text-slate-400">QR</span>}
+            <span className="absolute inset-x-0 bottom-2 mx-auto w-max text-[9px] font-black bg-slate-900/90 text-white px-2 py-0.5 rounded-full">
               DEMO · NOT A REAL PAYEE
             </span>
           </div>
@@ -92,16 +103,14 @@ export default function UpiTokenPay({ slug, reservation, merchantName, onPaid, t
           <button
             onClick={pay}
             disabled={paying}
-            className="w-full py-3.5 rounded-xl bg-[#00b9f5] hover:bg-[#00a3d9] text-slate-950 font-black text-sm shadow-sm disabled:opacity-60"
+            className="tactile w-full py-3.5 rounded-xl btn-primary font-black text-sm shadow-sm disabled:opacity-60"
           >
             {paying ? t('processing') : t('simulate', { amount: rupees(reservation.deposit_paid_paise) })}
           </button>
-          {error && <div className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg p-2">{error}</div>}
-          <p className="text-[10px] text-slate-400 leading-snug">
-            {t('payNote')}
-          </p>
+          {error && <div className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl p-2.5">{error}</div>}
+          <p className="text-[10px] text-slate-400 leading-snug">{t('payNote')}</p>
         </div>
       </div>
-    </div>
+    </motion.div>
   )
 }
