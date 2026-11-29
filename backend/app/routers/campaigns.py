@@ -297,6 +297,7 @@ def get_campaign_readiness(
                 "passed": g.passed,
                 "reason": g.reason,
                 "details": g.details,
+                "fix": g.fix,
             }
             for name, g in report.gates.items()
         },
