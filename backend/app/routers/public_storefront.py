@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -13,6 +14,10 @@ from app.schemas.campaign import (
 )
 
 router = APIRouter(prefix="/public/campaigns", tags=["Public Storefront"])
+
+# Campaign states in which the public storefront accepts reservations.
+# VALIDATING = published and collecting demand; READY = gates pass; APPROVED = launched.
+RESERVABLE_STATES = ("VALIDATING", "READY", "APPROVED")
 
 
 @router.get("/{slug}", response_model=PublicCampaignResponse)
@@ -40,7 +45,7 @@ def get_public_campaign(
         )
 
     spots_left = max(0, campaign.max_units - campaign.reserved_units)
-    is_active = campaign.state in ("READY", "APPROVED", "IN_PRODUCTION")
+    is_active = campaign.state in RESERVABLE_STATES
 
     return PublicCampaignResponse(
         title=campaign.title,
@@ -109,23 +114,38 @@ def create_public_reservation(
             message="Idempotent replay: Returning previously confirmed reservation.",
         )
 
-    # 2. Check remaining capacity (Atomic reservation transaction)
-    # Reject overselling
+    if campaign.state not in RESERVABLE_STATES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This campaign is not accepting reservations right now.",
+        )
+
+    # 2. Atomically claim spots (Hard Rule #6).
+    # A single conditional UPDATE is the guard: it only succeeds if the campaign is still
+    # live and has room, so concurrent requests can never oversell.
     try:
-        # Re-fetch with row lock if supported, or calculate in transaction
-        spots_left = campaign.max_units - campaign.reserved_units
-        if payload.units > spots_left:
+        claim = db.execute(
+            update(Campaign)
+            .where(
+                Campaign.id == campaign.id,
+                Campaign.state.in_(RESERVABLE_STATES),
+                Campaign.reserved_units + payload.units <= Campaign.max_units,
+            )
+            .values(reserved_units=Campaign.reserved_units + payload.units)
+            .execution_options(synchronize_session=False)
+        )
+        if claim.rowcount != 1:
+            db.rollback()
+            db.refresh(campaign)
+            spots_left = max(0, campaign.max_units - campaign.reserved_units)
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"Overselling rejected: Only {max(0, spots_left)} spot(s) remaining for this campaign.",
+                detail=f"Overselling rejected: Only {spots_left} spot(s) remaining for this campaign.",
             )
 
         now = datetime.now(timezone.utc)
         deposit_amount = campaign.voucher_deposit_paise * payload.units
         voucher_code = f"VOUCH-{uuid.uuid4().hex[:8].upper()}"
-
-        # Increment reserved spots
-        campaign.reserved_units += payload.units
 
         reservation = Reservation(
             campaign_id=campaign.id,
