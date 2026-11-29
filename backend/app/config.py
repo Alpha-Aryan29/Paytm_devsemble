@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     # ENV only controls the payment adapter label/guard. Payments are always MOCK in this MVP.
     ENV: str = "MOCK"
     DATABASE_URL: str = "sqlite:///./mitra.db"
+    # Hosted demo: seed the canonical demo state when the database is empty (Dockerfile sets true)
+    SEED_DEMO_ON_EMPTY: bool = False
 
     # --- AI (text extraction / copy only; never pricing or approval) ---
     # Gemini is used only when AI_ENABLED and a key is present; otherwise deterministic fallbacks.

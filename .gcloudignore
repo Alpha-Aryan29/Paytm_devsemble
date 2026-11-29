@@ -1,0 +1,13 @@
+# Keep secrets, local state and the frontend out of the API image
+.git
+**/.env
+**/*.env
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/*.db
+frontend
+backend/tests
+scripts
+*.md

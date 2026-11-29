@@ -15,7 +15,23 @@ from app.routers.payments import router as payments_router
 async def lifespan(_app: FastAPI):
     # Adds columns introduced after a local mitra.db was created (no-op on a fresh database).
     ensure_schema()
+    if settings.SEED_DEMO_ON_EMPTY:
+        _seed_if_empty()
     yield
+
+
+def _seed_if_empty() -> None:
+    """Hosted demo (Cloud Run): a fresh container starts with the canonical demo state."""
+    from app.database import SessionLocal
+    from app.demo_data import seed_demo
+    from app.models.entities import Merchant
+
+    db = SessionLocal()
+    try:
+        if db.query(Merchant).count() == 0:
+            seed_demo(db)
+    finally:
+        db.close()
 
 
 app = FastAPI(

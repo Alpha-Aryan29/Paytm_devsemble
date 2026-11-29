@@ -1,7 +1,9 @@
-// API base: VITE_API_BASE if set, otherwise the same host the page was loaded from on port 8000.
+// API base: VITE_API_BASE if set (an empty value means same origin, e.g. Firebase Hosting rewrites
+// /api and /public to Cloud Run), otherwise the same host the page was loaded from on port 8000.
 // The fallback lets a phone on the same Wi-Fi (http://192.168.x.y:5173) reach the backend.
+const ENV_API_BASE = import.meta.env.VITE_API_BASE as string | undefined
 export const API_BASE: string =
-  import.meta.env.VITE_API_BASE || `${window.location.protocol}//${window.location.hostname}:8000`
+  ENV_API_BASE !== undefined ? ENV_API_BASE.replace(/\/$/, '') : `${window.location.protocol}//${window.location.hostname}:8000`
 
 export class ApiError extends Error {
   status: number
