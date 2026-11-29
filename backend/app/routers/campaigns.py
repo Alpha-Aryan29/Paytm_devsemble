@@ -8,7 +8,20 @@ from sqlalchemy.orm import Session
 from app.auth import resolve_merchant_id
 from app.database import get_db
 from app.models.entities import Campaign, LaunchPlan, Merchant, Opportunity, Reservation
+from urllib.parse import quote
+
 from app.ai.copy import generate_campaign_copy
+from app.ai.supplier_copy import polish_supplier_message
+from app.config import settings
+from app.engine.economics import contribution_report
+from app.engine.production_plan import (
+    blanks_needed_by,
+    build_supplier_order,
+    generate_production_plan,
+    paid_units,
+    required_tokens,
+    supplier_message,
+)
 from app.engine.readiness import (
     CampaignState,
     evaluate_readiness,
@@ -21,7 +34,10 @@ from app.schemas.campaign import (
     CreateCampaignRequest,
     LaunchCampaignResponse,
     LaunchPlanResponse,
+    ProductionPlanResponse,
+    ProductionTaskOut,
     ReadinessResponse,
+    SupplierOrderOut,
 )
 
 router = APIRouter(prefix="/api/campaigns", tags=["Merchant Campaigns"])
@@ -420,7 +436,7 @@ def launch_campaign(
                 projected_margin_paise=report.projected_margin_paise,
                 max_loss_paise=campaign.fixed_cost_paise,
                 unit_cost_paise_snapshot=campaign.cost_price_paise,
-                capacity_snapshot=merchant.capacity_per_day * campaign.production_days,
+                capacity_snapshot=merchant.capacity_per_day,  # per-day capacity (production plan batches by day)
                 is_approved=True,
                 approved_at=now,
                 channel_plan={"storefront": True, "whatsapp_broadcast": True},
@@ -433,7 +449,7 @@ def launch_campaign(
             launch_plan.projected_margin_paise = report.projected_margin_paise
             launch_plan.max_loss_paise = campaign.fixed_cost_paise
             launch_plan.unit_cost_paise_snapshot = campaign.cost_price_paise
-            launch_plan.capacity_snapshot = merchant.capacity_per_day * campaign.production_days
+            launch_plan.capacity_snapshot = merchant.capacity_per_day
             launch_plan.is_approved = True
             launch_plan.approved_at = now
 
@@ -513,3 +529,73 @@ def cancel_reservation(
         "reserved_units": campaign.reserved_units,
         "spots_left": campaign.max_units - campaign.reserved_units,
     }
+
+
+@router.get("/{campaign_id}/production-plan", response_model=ProductionPlanResponse)
+def get_production_plan(
+    campaign_id: int,
+    merchant_id: Optional[int] = Query(None),
+    x_merchant_id: Optional[int] = Header(None, alias="X-Merchant-Id"),
+    db: Session = Depends(get_db),
+):
+    """After launch: production schedule, supplier blank-stock order and contribution report.
+
+    Everything is computed from PAID reservations in engine/ (Hard Rule #2).
+    """
+    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
+    if not campaign:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found.")
+    _verify_merchant_ownership(db, campaign, resolve_merchant_id(x_merchant_id, merchant_id))
+
+    launch_plan = db.query(LaunchPlan).filter(LaunchPlan.campaign_id == campaign.id).first()
+    if campaign.state not in ("APPROVED", "IN_PRODUCTION", "FULFILLED") or not launch_plan or not launch_plan.is_approved:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Launch the campaign first to get the production plan.")
+
+    merchant = db.query(Merchant).filter(Merchant.id == campaign.merchant_id).first()
+    reservations = db.query(Reservation).filter(Reservation.campaign_id == campaign.id).all()
+    units = paid_units(reservations)
+    if units <= 0:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="No paid reservations yet.")
+
+    start = (launch_plan.approved_at or datetime.now(timezone.utc)).date()
+    plan = generate_production_plan(campaign, launch_plan, merchant, start_date=start, total_units=units)
+
+    supplier = None
+    if settings.FEATURE_SUPPLIER_MESSAGE:
+        order = build_supplier_order(reservations, campaign.item_name, blanks_needed_by(plan))
+        template = supplier_message(order, merchant.name)
+        text, source = polish_supplier_message(template, required_tokens(order))
+        supplier = SupplierOrderOut(
+            item_name=order.item_name,
+            total_units=order.total_units,
+            sizes=order.sizes,
+            unsized_units=order.unsized_units,
+            needed_by=order.needed_by.isoformat(),
+            message=text,
+            message_source=source,
+            whatsapp_url=f"https://wa.me/?text={quote(text)}",
+        )
+
+    tokens = sum(r.deposit_paid_paise for r in reservations if r.status in ("CONFIRMED", "REDEEMED"))
+    report = contribution_report(
+        units, campaign.target_price_paise, campaign.cost_price_paise, campaign.fixed_cost_paise, tokens
+    )
+    return ProductionPlanResponse(
+        campaign_id=campaign.id,
+        state=campaign.state,
+        paid_units=units,
+        capacity_per_day=plan.capacity_per_day,
+        total_batches=plan.total_batches,
+        start_date=plan.start_date.isoformat(),
+        end_date=plan.end_date.isoformat(),
+        tasks=[
+            ProductionTaskOut(
+                task_type=t.task_type, label=t.label, start_date=t.start_date.isoformat(),
+                end_date=t.end_date.isoformat(), units=t.units, batch_number=t.batch_number, details=t.details,
+            )
+            for t in plan.tasks
+        ],
+        total_material_cost_paise=plan.total_material_cost_paise,
+        supplier=supplier,
+        report=report,
+    )

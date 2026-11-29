@@ -143,7 +143,7 @@ class LaunchPlan(Base):
     
     # Cost & capacity snapshot taken at launch time
     unit_cost_paise_snapshot = Column(Integer, nullable=True)
-    capacity_snapshot = Column(Integer, nullable=True)
+    capacity_snapshot = Column(Integer, nullable=True)  # merchant capacity PER DAY at launch
     
     is_approved = Column(Boolean, default=False, nullable=False)
     approved_at = Column(DateTime(timezone=True), nullable=True)

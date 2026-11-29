@@ -194,3 +194,26 @@ def stress_table(
         })
 
     return table
+
+
+def contribution_report(
+    paid_units: int,
+    price_paise: int,
+    variable_cost_paise: int,
+    fixed_cost_paise: int,
+    tokens_collected_paise: int,
+) -> Dict[str, int]:
+    """Campaign P&L if every paid reservation is fulfilled. Integer paise throughout."""
+    if not isinstance(paid_units, int) or paid_units < 0:
+        raise ValueError("paid_units must be a non-negative integer.")
+    revenue = paid_units * price_paise
+    variable = paid_units * variable_cost_paise
+    return {
+        "paid_units": paid_units,
+        "revenue_paise": revenue,
+        "variable_cost_paise": variable,
+        "fixed_cost_paise": fixed_cost_paise,
+        "net_contribution_paise": revenue - variable - fixed_cost_paise,
+        "tokens_collected_paise": tokens_collected_paise,
+        "balance_due_at_pickup_paise": revenue - tokens_collected_paise,
+    }

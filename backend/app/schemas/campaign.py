@@ -216,3 +216,38 @@ class PublicReservationResponse(BaseModel):
     # Demo-only UPI intent for the mock QR. Never a real payee.
     upi_uri: Optional[str] = None
     payment_mode: str = "MOCK"
+
+
+class ProductionTaskOut(BaseModel):
+    task_type: str
+    label: str
+    start_date: str
+    end_date: str
+    units: int
+    batch_number: Optional[int] = None
+    details: str = ""
+
+
+class SupplierOrderOut(BaseModel):
+    item_name: str
+    total_units: int
+    sizes: Dict[str, int]
+    unsized_units: int
+    needed_by: str
+    message: str
+    message_source: str          # "template" | "ai"
+    whatsapp_url: str
+
+
+class ProductionPlanResponse(BaseModel):
+    campaign_id: int
+    state: str
+    paid_units: int
+    capacity_per_day: int
+    total_batches: int
+    start_date: str
+    end_date: str
+    tasks: List[ProductionTaskOut]
+    total_material_cost_paise: int
+    supplier: Optional[SupplierOrderOut] = None
+    report: Dict[str, int]
