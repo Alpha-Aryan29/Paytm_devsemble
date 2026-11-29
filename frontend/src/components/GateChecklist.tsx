@@ -27,7 +27,7 @@ interface Props {
 
 export default function GateChecklist(p: Props) {
   const { campaign: c, readiness: r } = p
-  const paid = p.reservations.filter((x) => x.status !== 'CANCELLED')
+  const paid = p.reservations.filter((x) => x.status === 'CONFIRMED' || x.status === 'REDEEMED')
   const tokensPaise = paid.reduce((s, x) => s + x.deposit_paid_paise, 0)
   const isLive = LIVE_STATES.includes(c.state)
   const launched = c.state === 'APPROVED' || c.state === 'IN_PRODUCTION' || c.state === 'FULFILLED'
@@ -83,7 +83,7 @@ export default function GateChecklist(p: Props) {
       {/* Live numbers */}
       {r && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <Tile label="Paid reservations" value={`${r.confirmed_units} units`} sub={`target ${r.buffered_target_units} (break-even ${r.break_even_units})`} good={r.confirmed_units >= r.buffered_target_units} />
+          <Tile label="Paid reservations" value={`${r.confirmed_units} units`} sub={`target ${r.buffered_target_units} (break-even ${r.break_even_units})${r.pending_units ? ` · +${r.pending_units} unpaid, not counted` : ''}`} good={r.confirmed_units >= r.buffered_target_units} />
           <Tile label="Capacity by deadline" value={`${r.capacity_units} units`} sub={`${c.production_days} day(s) × ${r.capacity_units / Math.max(1, c.production_days)}/day`} good={r.confirmed_units <= r.capacity_units} />
           <Tile label="Advance tokens (demo)" value={rupees(tokensPaise)} sub={`${paid.length} booking(s)`} />
           <Tile label="Projected contribution" value={rupees(r.projected_margin_paise)} sub={`${rupees(r.unit_contribution_paise)}/unit − fixed ${rupees(c.fixed_cost_paise)}`} good={r.projected_margin_paise >= 0} />

@@ -52,6 +52,7 @@ export interface ReadinessData {
   merchant_budget_paise: number
   unit_contribution_paise: number
   projected_margin_paise: number
+  pending_units?: number
   gates: Record<string, GateResult>
 }
 
@@ -65,6 +66,9 @@ export interface Reservation {
   idempotency_key: string
   voucher_code: string
   status: string
+  sizes?: Record<string, number> | null
+  line_items?: { name: string; size: string }[] | null
+  paid_at?: string | null
   consent_at?: string
   created_at?: string
 }

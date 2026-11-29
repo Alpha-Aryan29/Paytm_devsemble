@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import GateChecklist from '../components/GateChecklist'
+import { SoundboxControls, SoundboxToasts, useSoundbox } from '../components/Soundbox'
+import { sizeSummary } from '../lib/sizes'
 import WhatIfStudio from '../components/WhatIfStudio'
 import { api, AppConfig, DEFAULT_CONFIG, feature } from '../lib/api'
 import { usePolling } from '../lib/usePolling'
@@ -178,6 +180,11 @@ export default function MerchantApp() {
 
   // Live dashboard: poll every 3s (FEATURE_LIVE_DASHBOARD).
   usePolling(refreshLive, POLL_MS, liveEnabled && !!mid && !!selectedId)
+
+  // Soundbox: announce newly paid reservations (FEATURE_SOUNDBOX)
+  const soundbox = useSoundbox(selectedCampaign, reservations, feature(config, 'soundbox'))
+  const paidRes = reservations.filter((r) => r.status === 'CONFIRMED' || r.status === 'REDEEMED')
+  const unpaidRes = reservations.filter((r) => r.status === 'PENDING_PAYMENT')
 
   // Evidence drawer
   const openEvidenceDrawer = async (opp: Opportunity) => {
@@ -366,8 +373,9 @@ export default function MerchantApp() {
             </div>
 
             {/* Right: Environment Badge & Logout */}
-            <div className="flex items-center space-x-3">
-              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300">
+            <div className="flex items-center gap-2 sm:gap-3">
+              <SoundboxControls sb={soundbox} />
+              <span className="hidden md:inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300">
                 SYNTHETIC DATA / MOCK PAYMENTS
               </span>
               <button
@@ -588,7 +596,7 @@ export default function MerchantApp() {
         {/* TAB 4: RESERVATIONS LIST */}
         {/* ========================================================================= */}
         {activeTab === 'reservations' && (
-          <div className="space-y-6">
+          <div className="space-y-6 overflow-x-auto">
             <div className="flex justify-between items-center bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
               <div>
                 <h2 className="text-xl font-black text-slate-950">Reservations</h2>
@@ -596,9 +604,17 @@ export default function MerchantApp() {
                   Live pre-order bookings for {selectedCampaign?.title || 'active campaign'}.
                 </p>
               </div>
-              <span className="text-xs font-bold bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg">
-                Total Units Reserved: {selectedCampaign?.reserved_units || 0} / {selectedCampaign?.max_units || 0}
-              </span>
+              <div className="flex flex-wrap gap-2 text-xs font-bold">
+                <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-lg">
+                  Paid: {paidRes.reduce((s, r) => s + r.units_reserved, 0)} units
+                </span>
+                <span className="bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1.5 rounded-lg">
+                  Awaiting token: {unpaidRes.reduce((s, r) => s + r.units_reserved, 0)} units
+                </span>
+                <span className="bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg">
+                  Spots held: {selectedCampaign?.reserved_units || 0} / {selectedCampaign?.max_units || 0}
+                </span>
+              </div>
             </div>
 
             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
@@ -632,16 +648,22 @@ export default function MerchantApp() {
                         <td className="py-3 px-4 font-mono text-slate-600">
                           {r.customer_phone}
                         </td>
-                        <td className="py-3 px-4 font-bold">{r.units_reserved}</td>
+                        <td className="py-3 px-4">
+                          <div className="font-bold">{r.units_reserved}</div>
+                          {r.sizes && <div className="text-[10px] text-slate-500 whitespace-nowrap">{sizeSummary(r.sizes)}</div>}
+                          {r.line_items && <div className="text-[10px] text-slate-400">group order</div>}
+                        </td>
                         <td className="py-3 px-4">
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              r.status === 'CONFIRMED'
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${
+                              r.status === 'CONFIRMED' || r.status === 'REDEEMED'
                                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-slate-100 text-slate-500'
+                                : r.status === 'PENDING_PAYMENT'
+                                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                  : 'bg-slate-100 text-slate-500'
                             }`}
                           >
-                            {r.status}
+                            {r.status === 'CONFIRMED' ? '✓ Paid' : r.status === 'PENDING_PAYMENT' ? '⏳ Awaiting token' : r.status === 'REDEEMED' ? '✓ Collected' : r.status.toLowerCase()}
                           </span>
                         </td>
                         <td className="py-3 px-4 text-right">
@@ -663,6 +685,7 @@ export default function MerchantApp() {
           </div>
         )}
       </main>
+      <SoundboxToasts sb={soundbox} />
 
       {/* ========================================================================= */}
       {/* EVIDENCE DRAWER SLIDE-OVER */}
