@@ -1,3 +1,4 @@
+import SupplierQuoteNotice from './SupplierQuoteNotice'
 import { useEffect, useState } from 'react'
 import { api, rupees } from '../lib/api'
 import { sizeSummary } from '../lib/sizes'
@@ -108,6 +109,7 @@ export default function ProductionPanel({ campaignId, merchantId, refreshKey }: 
                 Send on WhatsApp
               </a>
             </div>
+            <SupplierQuoteNotice campaignId={campaignId} merchantId={merchantId} />
           </div>
         )}
 

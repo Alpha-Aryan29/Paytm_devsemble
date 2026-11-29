@@ -74,6 +74,8 @@ class Settings(BaseSettings):
     FEATURE_SENDER_DEDUP: bool = True
     # X-RAY: read the event date from enquiries and suggest a booking cutoff
     FEATURE_EVENT_DATE: bool = True
+    # After launch: demo supplier quote arrives as a notification; merchant approves/rejects it
+    FEATURE_SUPPLIER_QUOTE: bool = True
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

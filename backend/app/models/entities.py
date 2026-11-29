@@ -221,6 +221,24 @@ class WorkingCapitalFacility(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
+class SupplierQuote(Base):
+    """A supplier's rate for a launched batch (simulated in the demo) and the merchant's decision."""
+    __tablename__ = "supplier_quotes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    campaign_id = Column(Integer, ForeignKey("campaigns.id"), nullable=False, index=True)
+    merchant_id = Column(Integer, ForeignKey("merchants.id"), nullable=False, index=True)
+    supplier_name = Column(String(255), nullable=False)
+    units = Column(Integer, nullable=False)
+    unit_quote_paise = Column(Integer, nullable=False)
+    quote_total_paise = Column(Integer, nullable=False)
+    profit_paise = Column(Integer, nullable=False)
+    planned_profit_paise = Column(Integer, nullable=False)
+    status = Column(String(20), default="PENDING", nullable=False)  # PENDING, APPROVED, REJECTED
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    decided_at = Column(DateTime(timezone=True), nullable=True)
+
+
 class PaymentEvent(Base):
     __tablename__ = "payment_events"
 

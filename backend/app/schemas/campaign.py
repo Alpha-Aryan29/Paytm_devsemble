@@ -338,5 +338,33 @@ class AcceptLoanResponse(BaseModel):
     payments: str = "MOCK"
 
 
+class SupplierQuoteResponse(BaseModel):
+    """Supplier quote + what the batch earns at that rate (engine/supplier_quote.py). Merchant-only."""
+    id: int
+    campaign_id: int
+    supplier_name: str
+    status: str  # PENDING | APPROVED | REJECTED
+    units: int
+    unit_quote_paise: int
+    planned_unit_cost_paise: int
+    quote_total_paise: int
+    revenue_paise: int
+    fixed_cost_paise: int
+    profit_paise: int
+    planned_profit_paise: int
+    profit_change_paise: int
+    margin_bps: int
+    approvable: bool
+    verdict: str
+    created_at: Optional[datetime] = None
+    decided_at: Optional[datetime] = None
+    payments: str = "MOCK"
+
+
+class SupplierQuoteDecision(BaseModel):
+    merchant_id: Optional[int] = None
+    approve: bool
+
+
 PublicCampaignResponse.model_rebuild()
 ReadinessResponse.model_rebuild()

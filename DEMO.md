@@ -58,6 +58,10 @@ Remove it after the event with `Remove-NetFirewallRule -DisplayName "Mitra demo"
 
 ### Optional beats (if a judge asks, ~20 s each)
 
+- **Supplier quote approval (after launch):** Launch gate tab → *Supplier order* → **📩 Demo: simulate supplier reply**.
+  A notification slides in: supplier rate ₹209/tee (5% bulk discount), total, **profit at this rate vs plan** and margin,
+  with **Approve / Reject**. Approval is blocked if the rate would lose money; *Reject* gets a re-quote one rupee lower.
+
 - **Natural voice:** with `ENABLE_ELEVENLABS=true` and a key on the server, the soundbox speaks bookings in a natural
   Hindi voice (badge **✨ AI voice** next to the soundbox controls). If the voice service is slow or down it silently
   falls back to the browser voice, so the alert is never missed.
