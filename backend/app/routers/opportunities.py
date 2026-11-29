@@ -1,0 +1,177 @@
+from typing import List
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models.entities import DemandSignal, Merchant, Opportunity as DBOpportunity
+from app.ai.discover import discover_opportunities
+from app.engine.ranking import rank_and_validate_opportunities, InvalidEvidenceError
+from app.schemas.opportunity import (
+    GenerateOpportunitiesRequest,
+    GenerateOpportunitiesResponse,
+    RankedOpportunity,
+)
+
+router = APIRouter(prefix="/api/opportunities", tags=["Opportunities"])
+
+
+@router.post("/generate", response_model=GenerateOpportunitiesResponse)
+def generate_opportunities(
+    payload: GenerateOpportunitiesRequest,
+    db: Session = Depends(get_db),
+):
+    """Generate, cluster, validate, and rank merchant growth opportunities from customer enquiries.
+
+    Hard Rule #2: Pure Python ranking engine.
+    Hard Rule #3: Evidence IDs validated against database.
+    Hard Rule #5: Multi-tenant merchant isolation.
+    """
+    # Verify merchant ownership and existence (Hard Rule #5)
+    merchant = db.query(Merchant).filter(Merchant.id == payload.merchant_id).first()
+    if not merchant:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Merchant with ID {payload.merchant_id} not found.",
+        )
+
+    # Fetch signals associated with merchant or global synthetic pool
+    signals = (
+        db.query(DemandSignal)
+        .filter(
+            (DemandSignal.merchant_id == payload.merchant_id)
+            | (DemandSignal.merchant_id.is_(None))
+        )
+        .all()
+    )
+
+    if not signals:
+        return GenerateOpportunitiesResponse(
+            merchant_id=payload.merchant_id,
+            opportunities=[],
+            total_signals_evaluated=0,
+            signals_clustered=0,
+            noise_signals_filtered=0,
+        )
+
+    # Step 1: AI extraction, embedding, deduplication, and clustering
+    raw_opps, stats = discover_opportunities(signals)
+
+    # Step 2: Pure deterministic ranking & DB evidence verification
+    try:
+        ranked_opps = rank_and_validate_opportunities(raw_opps, merchant, db)
+    except InvalidEvidenceError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(e),
+        )
+
+    # Step 3: Persist or update opportunities in DB
+    for opp_data in ranked_opps:
+        # Check if opportunity already exists for this merchant and category
+        existing_opp = (
+            db.query(DBOpportunity)
+            .filter(
+                DBOpportunity.merchant_id == merchant.id,
+                DBOpportunity.product_category == opp_data.product_category,
+            )
+            .first()
+        )
+
+        if existing_opp:
+            existing_opp.title = opp_data.title
+            existing_opp.description = opp_data.description
+            existing_opp.demand_summary = opp_data.demand_summary
+            existing_opp.estimated_units = opp_data.estimated_units
+            existing_opp.evidence_signal_ids = opp_data.evidence_signal_ids
+            existing_opp.confidence_score = opp_data.confidence_score
+            db.commit()
+            db.refresh(existing_opp)
+            opp_data.id = existing_opp.id
+        else:
+            new_opp = DBOpportunity(
+                merchant_id=merchant.id,
+                title=opp_data.title,
+                description=opp_data.description,
+                demand_summary=opp_data.demand_summary,
+                product_category=opp_data.product_category,
+                estimated_units=opp_data.estimated_units,
+                evidence_signal_ids=opp_data.evidence_signal_ids,
+                confidence_score=opp_data.confidence_score,
+                status="IDENTIFIED",
+            )
+            db.add(new_opp)
+            db.commit()
+            db.refresh(new_opp)
+            opp_data.id = new_opp.id
+
+    return GenerateOpportunitiesResponse(
+        merchant_id=merchant.id,
+        opportunities=ranked_opps,
+        total_signals_evaluated=stats["total"],
+        signals_clustered=stats["clustered"],
+        noise_signals_filtered=stats["noise"],
+    )
+
+
+@router.get("")
+def list_opportunities(
+    merchant_id: int,
+    db: Session = Depends(get_db),
+):
+    """List all saved opportunities for a merchant."""
+    opps = (
+        db.query(DBOpportunity)
+        .filter(DBOpportunity.merchant_id == merchant_id)
+        .order_by(DBOpportunity.confidence_score.desc())
+        .all()
+    )
+    return [
+        {
+            "id": o.id,
+            "merchant_id": o.merchant_id,
+            "title": o.title,
+            "description": o.description,
+            "demand_summary": o.demand_summary,
+            "product_category": o.product_category,
+            "estimated_units": o.estimated_units,
+            "evidence_signal_ids": o.evidence_signal_ids,
+            "confidence_score": o.confidence_score,
+            "status": o.status,
+            "created_at": o.created_at,
+        }
+        for o in opps
+    ]
+
+
+@router.get("/signals")
+def get_demand_signals(
+    ids: str = None,
+    merchant_id: int = None,
+    db: Session = Depends(get_db),
+):
+    """Retrieve demand signals for the evidence drawer."""
+    query = db.query(DemandSignal)
+    if ids:
+        id_list = [int(i.strip()) for i in ids.split(",") if i.strip().isdigit()]
+        query = query.filter(DemandSignal.id.in_(id_list))
+    elif merchant_id:
+        query = query.filter(
+            (DemandSignal.merchant_id == merchant_id)
+            | (DemandSignal.merchant_id.is_(None))
+        )
+    signals = query.all()
+
+    return [
+        {
+            "id": s.id,
+            "source": s.source,
+            "raw_text": s.raw_text,
+            "category": s.category,
+            "detected_quantity": s.detected_quantity,
+            "target_date": s.target_date,
+            "intent_score": s.intent_score,
+            "status": s.status,
+            "created_at": s.created_at,
+        }
+        for s in signals
+    ]

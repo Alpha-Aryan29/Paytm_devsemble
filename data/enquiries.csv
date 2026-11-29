@@ -1,0 +1,41 @@
+id,source,raw_text,category,detected_quantity,target_date,intent_score,is_synthetic,label_reason
+1,whatsapp,"Bhai hamare college fest ke liye 80 black cotton T-shirts chahiye, DTF print ke sath. Rate kya padega?",t_shirt,80,Fest week Dec 15,95,TRUE,college_tshirt_intent
+2,whatsapp,"Need 45 customized round-neck tshirts with department logo on front and coordinator name on back by 12th Dec.",t_shirt,45,12th Dec,90,TRUE,college_tshirt_intent
+3,walk_in,"Can you print 120 sports jerseys / t-shirts for annual inter-college athletics meet? White dri-fit.",t_shirt,120,End of month,95,TRUE,college_tshirt_intent
+4,whatsapp,"Sir 35 tshirts chahiye coding club hackathon ke liye, navy blue color. Delivery kab tak ho sakti hai?",t_shirt,35,Hackathon weekend,85,TRUE,college_tshirt_intent
+5,catalog,"Looking for quotation for 60 custom polo t-shirts with embroidered college crest for alumni meet.",t_shirt,60,Alumni meet Jan 5,90,TRUE,college_tshirt_intent
+6,whatsapp,"Humari dance society ke liye 25 oversized tees print karni hai with back graphic. Sample dekh sakte hain kya?",t_shirt,25,Next Friday,85,TRUE,college_tshirt_intent
+7,whatsapp,"Urgent requirement: 50 festival volunteer t-shirts, yellow color with volunteer text. Needed before Thursday.",t_shirt,50,Before Thursday,95,TRUE,college_tshirt_intent
+8,walk_in,"Bhaiya 100 tshirts ka order hai batch farewell ke liye. Agar bulk me le toh best price kya hoga per piece?",t_shirt,100,Farewell week,90,TRUE,college_tshirt_intent
+9,whatsapp,"We need 40 dark green tees with screen print for college NSS wing plantation drive.",t_shirt,40,Sunday drive,85,TRUE,college_tshirt_intent
+10,catalog,"Need 75 collared t-shirts with pocket print for robotics club fest. Can you provide sample fabric?",t_shirt,75,Robotics fest,85,TRUE,college_tshirt_intent
+11,whatsapp,"Bhai 30 graphic tees chaiye dramatics club ke street play ke liye, budget thoda tight hai.",t_shirt,30,Street play day,80,TRUE,college_tshirt_intent
+12,catalog,"Custom college festival merchandise: 150 unisex round neck t-shirts across S, M, L, XL sizes.",t_shirt,150,Annual Fest 2026,95,TRUE,college_tshirt_intent
+13,whatsapp,"College council election campaign ke liye 60 white tees with slogan printing. Rate bataiye please.",t_shirt,60,Election week,90,TRUE,college_tshirt_intent
+14,walk_in,"Are you able to do 50 bio-wash cotton tees with multi-color front print for cultural night?",t_shirt,50,Cultural night,85,TRUE,college_tshirt_intent
+15,whatsapp,"Ekdum urgent 20 customised tshirts chahiye batch photo shoot ke liye Saturday ko.",t_shirt,20,Saturday shoot,90,TRUE,college_tshirt_intent
+16,catalog,"Can we get 90 customised grey tshirts printed for our mechanical dept symposium?",t_shirt,90,Dept symposium,90,TRUE,college_tshirt_intent
+17,whatsapp,"Hamari music band ke 15 custom black tshirts print karwane the for gig next week.",t_shirt,15,Gig next week,80,TRUE,college_tshirt_intent
+18,catalog,"Looking for 55 college club t-shirts with individual student names on sleeves.",t_shirt,55,Club orientation,90,TRUE,college_tshirt_intent
+19,whatsapp,"Do you print college winter hoodies? Need 40 embroidered fleece hoodies for final year batch.",hoodie,40,Winter farewell,90,TRUE,college_hoodie_intent
+20,walk_in,"Need 30 custom ceramic coffee mugs with college emblem for teacher's day gifting.",mug,30,Teacher's Day,85,TRUE,college_mug_intent
+21,whatsapp,"Winter fest ke liye 50 zipper hoodies chahiye with college badge on chest. Quotation please.",hoodie,50,Winter fest,90,TRUE,college_hoodie_intent
+22,catalog,"60 ceramic mugs with personalized name and photo printing for farewell gift.",mug,60,Farewell,85,TRUE,college_mug_intent
+23,whatsapp,"Bhaiya 35 pullover hoodies print karani thi anime club IIT fest ke liye.",hoodie,35,IIT Fest,85,TRUE,college_hoodie_intent
+24,walk_in,"Magic mugs printing price for 50 pieces? Want to gift to professors.",mug,50,Convocation,80,TRUE,college_mug_intent
+25,walk_in,"Bhaiya shaadi ke cards print karte ho kya? 300 cards ka quotation chahiye.",noise,,Wedding next month,10,TRUE,noise_wedding_card
+26,whatsapp,"Shadi ka reception card design dekhna tha, golden embossing wala.",noise,,,10,TRUE,noise_wedding_card
+27,whatsapp,"College fest was awesome yesterday! Loved the fireworks show.",noise,,,0,TRUE,noise_event_mention_no_intent
+28,whatsapp,"What time does your store close on Sundays?",noise,,,0,TRUE,noise_hours_inquiry
+29,walk_in,"Do you sell A4 photocopy paper rim and cello tape?",noise,,,0,TRUE,noise_stationery_inquiry
+30,whatsapp,"College fest me entry passes free hai ya ticket lagega?",noise,,,0,TRUE,noise_fest_ticket_inquiry
+31,walk_in,"Wedding invitation envelopes 500 pcs chahiye red color me.",noise,,,5,TRUE,noise_wedding_stationery
+32,whatsapp,"Bhai shop open hai kya abhi?",noise,,,0,TRUE,noise_shop_status
+33,whatsapp,"Is anyone available to chat?",noise,,,0,TRUE,noise_bot_greeting
+34,whatsapp,"Need 45 customized round-neck tshirts with department logo on front and coordinator name on back by 12th Dec.",noise,45,12th Dec,0,TRUE,noise_duplicate_of_id_2
+35,whatsapp,"College cultural fest dates announce ho gayi kya website par?",noise,,,0,TRUE,noise_fest_dates_banter
+36,walk_in,"Bhaiya visiting card print karwana tha 100 pcs for doctor clinic.",noise,100,,15,TRUE,noise_visiting_card
+37,whatsapp,"Shaadi ke card sample booklet bhej do whatsapp par.",noise,,,10,TRUE,noise_wedding_card
+38,whatsapp,"Bhaiya shaadi ke cards print karte ho kya? 300 cards ka quotation chahiye.",noise,,Wedding next month,0,TRUE,noise_duplicate_of_id_25
+39,whatsapp,"College auditorium me lights install karne ka contract mila hai kisi ko?",noise,,,0,TRUE,noise_unrelated_banter
+40,whatsapp,"Hi",noise,,,0,TRUE,noise_short_greeting

@@ -1,0 +1,209 @@
+import hashlib
+import os
+from sqlalchemy import Column, Integer, String, DateTime, JSON, ForeignKey, Boolean, Text
+from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
+from app.database import Base
+
+
+def hash_password(password: str) -> str:
+    """Hash password using PBKDF2 with SHA-256 (standard library only)."""
+    salt = "mitra_mock_salt"
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100000).hex()
+
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    return hash_password(plain_password) == hashed_password
+
+
+class Merchant(Base):
+    __tablename__ = "merchants"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(255), nullable=False)
+    email = Column(String(255), unique=True, index=True, nullable=False)
+    hashed_password = Column(String(255), nullable=False)
+    
+    # Merchant operational attributes
+    # Capabilities list: ["printer", "design_skill", "sublimation", etc.]
+    capabilities = Column(JSON, default=list, nullable=False)
+    capacity_per_day = Column(Integer, default=50, nullable=False)  # shirts/day-equivalent
+    
+    # Financial attributes - ALWAYS integer paise
+    budget_paise = Column(Integer, default=2000000, nullable=False)  # e.g. ₹20,000 = 2,000,000 paise
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    # Relationships
+    opportunities = relationship("Opportunity", back_populates="merchant", cascade="all, delete-orphan")
+    campaigns = relationship("Campaign", back_populates="merchant", cascade="all, delete-orphan")
+    reservations = relationship("Reservation", back_populates="merchant", cascade="all, delete-orphan")
+    payment_events = relationship("PaymentEvent", back_populates="merchant", cascade="all, delete-orphan")
+
+
+class DemandSignal(Base):
+    __tablename__ = "demand_signals"
+
+    id = Column(Integer, primary_key=True, index=True)
+    merchant_id = Column(Integer, ForeignKey("merchants.id"), nullable=True, index=True)
+    source = Column(String(100), default="synthetic", nullable=False)
+    raw_text = Column(Text, nullable=False)
+    category = Column(String(100), nullable=True)  # e.g. "t_shirt", "hoodie", "mug", "noise"
+    detected_quantity = Column(Integer, nullable=True)
+    target_date = Column(String(100), nullable=True)
+    intent_score = Column(Integer, default=0, nullable=False)  # 0 to 100
+    status = Column(String(50), default="RAW", nullable=False)  # RAW, PROCESSED, CLUSTERED
+    
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class Opportunity(Base):
+    __tablename__ = "opportunities"
+
+    id = Column(Integer, primary_key=True, index=True)
+    merchant_id = Column(Integer, ForeignKey("merchants.id"), nullable=False, index=True)
+    title = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    demand_summary = Column(Text, nullable=True)
+    product_category = Column(String(100), nullable=False)
+    estimated_units = Column(Integer, default=0, nullable=False)
+    
+    # Evidence IDs list [1, 2, 4] from DemandSignal.id - satisfying Rule #3
+    evidence_signal_ids = Column(JSON, default=list, nullable=False)
+    confidence_score = Column(Integer, default=0, nullable=False)  # 0 to 100
+    status = Column(String(50), default="IDENTIFIED", nullable=False)  # IDENTIFIED, CAMPAIGN_CREATED, DISMISSED
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    # Relationships
+    merchant = relationship("Merchant", back_populates="opportunities")
+    campaigns = relationship("Campaign", back_populates="opportunity")
+
+
+class Campaign(Base):
+    __tablename__ = "campaigns"
+
+    id = Column(Integer, primary_key=True, index=True)
+    merchant_id = Column(Integer, ForeignKey("merchants.id"), nullable=False, index=True)
+    opportunity_id = Column(Integer, ForeignKey("opportunities.id"), nullable=True, index=True)
+    
+    title = Column(String(255), nullable=False)
+    slug = Column(String(255), unique=True, index=True, nullable=False)
+    description = Column(Text, nullable=True)
+    sku = Column(String(100), nullable=True)
+    marketing_copy = Column(Text, nullable=True)
+    terms = Column(Text, nullable=True)
+    version = Column(Integer, default=1, nullable=False)
+    state = Column(String(50), default="DRAFT", nullable=False)  # DRAFT, PROPOSED, APPROVED, ACTIVE, PAUSED, COMPLETED
+
+    item_name = Column(String(255), nullable=False)
+    
+    # All money in integer paise (Rule #1)
+    base_price_paise = Column(Integer, nullable=False)     # Standard catalog price
+    target_price_paise = Column(Integer, nullable=False)   # Offer price to buyers
+    cost_price_paise = Column(Integer, nullable=False)     # Merchant variable cost (Strictly hidden from public endpoints - Rule #4)
+    fixed_cost_paise = Column(Integer, default=0, nullable=False) # Fixed campaign overhead in paise
+    voucher_deposit_paise = Column(Integer, default=0, nullable=False)  # Deposit paid to reserve voucher
+    voucher_discount_paise = Column(Integer, default=0, nullable=False) # Discount face value
+
+    min_units = Column(Integer, default=1, nullable=False)
+    max_units = Column(Integer, default=50, nullable=False)
+    reserved_units = Column(Integer, default=0, nullable=False)
+    production_days = Column(Integer, default=1, nullable=False)
+
+    costs_verified = Column(Boolean, default=False, nullable=False)
+    approved_version = Column(Integer, nullable=True)
+
+    starts_at = Column(DateTime(timezone=True), nullable=True)
+    ends_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    # Relationships
+    merchant = relationship("Merchant", back_populates="campaigns")
+    opportunity = relationship("Opportunity", back_populates="campaigns")
+    launch_plan = relationship("LaunchPlan", back_populates="campaign", uselist=False, cascade="all, delete-orphan")
+    reservations = relationship("Reservation", back_populates="campaign", cascade="all, delete-orphan")
+
+
+class LaunchPlan(Base):
+    __tablename__ = "launch_plans"
+
+    id = Column(Integer, primary_key=True, index=True)
+    campaign_id = Column(Integer, ForeignKey("campaigns.id"), unique=True, nullable=False, index=True)
+    merchant_id = Column(Integer, ForeignKey("merchants.id"), nullable=False, index=True)
+    
+    # Computed by deterministic engine in engine/ (Rule #2)
+    readiness_score = Column(Integer, nullable=False)  # 0 to 100
+    break_even_units = Column(Integer, nullable=False)
+    projected_margin_paise = Column(Integer, nullable=False)
+    max_loss_paise = Column(Integer, nullable=False)
+    
+    # Cost & capacity snapshot taken at launch time
+    unit_cost_paise_snapshot = Column(Integer, nullable=True)
+    capacity_snapshot = Column(Integer, nullable=True)
+    
+    is_approved = Column(Boolean, default=False, nullable=False)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    
+    channel_plan = Column(JSON, default=dict, nullable=True)
+    contingency_notes = Column(Text, nullable=True)
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    # Relationships
+    campaign = relationship("Campaign", back_populates="launch_plan")
+
+
+class Reservation(Base):
+    __tablename__ = "reservations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    campaign_id = Column(Integer, ForeignKey("campaigns.id"), nullable=False, index=True)
+    merchant_id = Column(Integer, ForeignKey("merchants.id"), nullable=False, index=True)
+    
+    customer_name = Column(String(255), nullable=False)
+    customer_phone = Column(String(50), nullable=False)
+    customer_email = Column(String(255), nullable=True)
+    
+    units_reserved = Column(Integer, default=1, nullable=False)
+    deposit_paid_paise = Column(Integer, nullable=False)  # Integer paise (Rule #1)
+    
+    # Idempotency and uniqueness guarantees (Rule #6)
+    idempotency_key = Column(String(255), unique=True, index=True, nullable=False)
+    voucher_code = Column(String(100), unique=True, index=True, nullable=False)
+    consent_at = Column(DateTime(timezone=True), nullable=True)
+    
+    status = Column(String(50), default="PENDING", nullable=False)  # PENDING, CONFIRMED, CANCELLED, REDEEMED
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    # Relationships
+    campaign = relationship("Campaign", back_populates="reservations")
+    merchant = relationship("Merchant", back_populates="reservations")
+    payment_events = relationship("PaymentEvent", back_populates="reservation")
+
+
+class PaymentEvent(Base):
+    __tablename__ = "payment_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    # Unique event ID guarantee (Rule #7)
+    event_id = Column(String(255), unique=True, index=True, nullable=False)
+    reservation_id = Column(Integer, ForeignKey("reservations.id"), nullable=True, index=True)
+    merchant_id = Column(Integer, ForeignKey("merchants.id"), nullable=False, index=True)
+    
+    amount_paise = Column(Integer, nullable=False)  # Integer paise (Rule #1)
+    currency = Column(String(10), default="INR", nullable=False)
+    status = Column(String(50), nullable=False)  # SUCCESS, FAILED, PENDING, REFUNDED
+    payment_method = Column(String(50), default="UPI", nullable=False)
+    mock_provider_ref = Column(String(255), nullable=True)
+    
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    # Relationships
+    merchant = relationship("Merchant", back_populates="payment_events")
+    reservation = relationship("Reservation", back_populates="payment_events")

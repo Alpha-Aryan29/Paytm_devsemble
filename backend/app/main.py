@@ -1,0 +1,41 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from app.config import settings
+from app.routers.opportunities import router as opportunities_router
+from app.routers.campaigns import router as campaigns_router
+from app.routers.public_storefront import router as public_router
+from app.routers.auth import router as auth_router
+from app.routers.economics_api import router as economics_router
+from app.routers.payments import router as payments_router
+
+app = FastAPI(
+    title=settings.APP_NAME,
+    description="Paytm Merchant Growth AI MVP",
+    version="0.1.0",
+)
+
+# CORS configuration
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Include Routers
+app.include_router(auth_router)
+app.include_router(economics_router)
+app.include_router(opportunities_router)
+app.include_router(campaigns_router)
+app.include_router(payments_router)
+app.include_router(public_router)
+
+
+@app.get("/health", tags=["System"])
+def health_check():
+    return {
+        "status": "ok",
+        "env": settings.ENV,
+        "app": settings.APP_NAME,
+    }
